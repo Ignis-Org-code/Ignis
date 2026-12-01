@@ -2,6 +2,7 @@
 // shape the real endpoints should, so swapping in fetch() calls later is local to this file.
 import type { Session } from "./app-context";
 import { meetingDetails, type MeetingDetail } from "./meeting-data";
+import { think } from "./ignis";
 import { costPeriod, meetingCosts, type MeetingCost } from "./cost-data";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -57,7 +58,7 @@ export async function getMeeting(id: string): Promise<MeetingDetail | null> {
 
 /** POST /meetings/:id/reprocess: re-queues a failed summary job. The meeting goes back to "processing". */
 export async function reprocessMeeting(id: string): Promise<MeetingDetail | null> {
-  await wait(700);
+  await think("summary", wait(2400)); // the summary model runs: show Ignis thinking
   const m = meetingDetails[id];
   if (!m) return null;
   m.status = "processing";

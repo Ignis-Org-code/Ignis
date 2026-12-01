@@ -1339,3 +1339,494 @@ select {
     display: none;
   }
 }
+
+/* ---------- Ignis at work: flame mark, presence pill, live meeting card ----------
+   The four-bar mark is the indicator. Listening: the bars sway. Thinking: they kindle
+   one after another over an ember glow. Found: one flare, then back to listening.
+   Reduced motion freezes the bars at the logo's shape; the text still says the state. */
+
+.flame {
+  --ember: #ff9a4d;
+  position: relative;
+  display: inline-flex;
+  align-items: flex-end;
+  gap: calc(var(--flame) * 0.0625);
+  flex: none;
+  width: var(--flame);
+  height: var(--flame);
+  padding: calc(var(--flame) * 0.1) calc(var(--flame) * 0.094);
+}
+.flame-bar {
+  position: relative;
+  flex: 1;
+  height: calc(var(--h) * 100%);
+  border-radius: 999px;
+  background: var(--orange);
+  transform-origin: 50% 100%;
+}
+.flame-glow {
+  position: absolute;
+  inset: 35% -35% -30%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(240, 68, 26, 0.55), transparent);
+  opacity: 0;
+  filter: blur(2px);
+  pointer-events: none;
+}
+.flame-listening .flame-bar {
+  animation: flame-sway 1.9s ease-in-out infinite;
+  animation-delay: calc(var(--i) * -0.47s);
+}
+.flame-thinking .flame-bar {
+  background: linear-gradient(to top, var(--orange) 50%, var(--ember));
+  animation: flame-kindle 1.05s cubic-bezier(0.45, 0, 0.3, 1) infinite;
+  animation-delay: calc(var(--i) * 0.13s);
+}
+.flame-thinking .flame-glow {
+  animation: flame-glow 1.05s ease-in-out infinite;
+}
+.flame-found .flame-bar {
+  background: linear-gradient(to top, var(--orange) 40%, var(--ember));
+  animation: flame-flare 0.7s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+  animation-delay: calc(var(--i) * 0.05s);
+}
+.flame-found .flame-glow {
+  opacity: 0.7;
+  transition: opacity 1.2s;
+}
+@keyframes flame-sway {
+  0%,
+  100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(0.7);
+  }
+}
+@keyframes flame-kindle {
+  0%,
+  100% {
+    transform: scaleY(0.38);
+  }
+  45% {
+    transform: scaleY(1.1);
+  }
+}
+@keyframes flame-glow {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 0.85;
+  }
+}
+@keyframes flame-flare {
+  0% {
+    transform: scaleY(1);
+  }
+  35% {
+    transform: scaleY(1.28);
+  }
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+/* The pill is a dark object in both themes, like a small device sitting on the screen. */
+.presence {
+  position: fixed;
+  left: 50%;
+  bottom: max(20px, env(safe-area-inset-bottom));
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 18px 0 12px;
+  border-radius: 999px;
+  background: #1c1512;
+  border: 1px solid rgba(255, 138, 77, 0.2);
+  box-shadow:
+    0 12px 32px -10px rgba(240, 68, 26, 0.45),
+    0 2px 8px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  font-size: var(--t-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+.presence.in {
+  animation: presence-in 0.45s cubic-bezier(0.2, 1.25, 0.35, 1) both;
+}
+.presence.out {
+  animation: presence-out 0.22s ease-in both;
+}
+.presence-label {
+  background: linear-gradient(90deg, #a39a93 20%, #fff4ec 50%, #a39a93 80%) 0 0 / 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: presence-sheen 2.4s linear infinite;
+}
+@keyframes presence-in {
+  from {
+    opacity: 0;
+    transform: translateX(-50%) translateY(12px);
+    clip-path: inset(0 calc(50% - 22px) round 999px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%);
+    clip-path: inset(0 0 round 999px);
+  }
+}
+@keyframes presence-out {
+  to {
+    opacity: 0;
+    transform: translateX(-50%) translateY(8px);
+    clip-path: inset(0 calc(50% - 22px) round 999px);
+  }
+}
+@keyframes presence-sheen {
+  to {
+    background-position: -220% 0;
+  }
+}
+
+/* Live meeting card: small enough to sit beside a video call. Docked in the page,
+   or filling its own always-on-top window (300 x 112). */
+.live-dock {
+  position: fixed;
+  right: var(--s4);
+  bottom: var(--s4);
+  z-index: 55;
+  width: min(300px, calc(100vw - 2 * var(--s3)));
+  animation: live-dock-in 0.35s cubic-bezier(0.2, 1.1, 0.35, 1) both;
+}
+@keyframes live-dock-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.97);
+  }
+}
+.live-card {
+  display: grid;
+  gap: 6px;
+  padding: 10px 10px 12px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 16px 36px -14px rgba(0, 0, 0, 0.5);
+}
+.live-card.on-top {
+  min-height: 100vh;
+  align-content: start;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.pip-body {
+  margin: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+.live-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.live-state {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--t-xs);
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.live-time {
+  margin-right: 2px;
+  font-size: var(--t-xs);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.live-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--fg);
+  cursor: pointer;
+}
+.live-icon:hover {
+  background: var(--line);
+}
+.live-icon:disabled {
+  opacity: 0.45;
+  cursor: progress;
+}
+.live-icon.end {
+  background: var(--orange);
+  color: #fff;
+}
+.live-icon.end:hover {
+  background: var(--orange-press);
+}
+.live-word {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+}
+.live-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 10px;
+  animation: live-word-in 0.4s cubic-bezier(0.2, 1, 0.35, 1) both;
+  transition: opacity 0.2s;
+}
+.live-hint.dim {
+  opacity: 0.4;
+}
+@keyframes live-word-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+    filter: blur(3px);
+  }
+}
+.live-suggestion {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 1.625rem;
+  line-height: 1.15;
+  color: var(--accent-ink);
+}
+.live-gloss {
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+.live-asked {
+  margin-left: 6px;
+  padding: 0 6px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 0.6875rem;
+}
+.live-empty {
+  max-width: 34ch;
+  font-size: var(--t-xs);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.live-note {
+  font-size: 0.6875rem;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.room-start {
+  display: flex;
+}
+@media (max-width: 520px) {
+  .live-dock {
+    right: var(--s3);
+    bottom: var(--s3);
+  }
+}
+
+/* ---------- quick practice (spoken drill) ---------- */
+.flame-speaking .flame-bar {
+  animation: flame-talk 0.62s ease-in-out infinite alternate;
+  animation-delay: calc(var(--i) * -0.23s);
+}
+@keyframes flame-talk {
+  0% {
+    transform: scaleY(0.45);
+  }
+  60% {
+    transform: scaleY(1.05);
+  }
+  100% {
+    transform: scaleY(0.7);
+  }
+}
+
+.quick-start {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s4);
+  align-items: start;
+}
+.quick-note {
+  margin-top: var(--s2);
+}
+
+.drill {
+  display: grid;
+  gap: var(--s4);
+}
+.drill-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+}
+.drill-status {
+  font-size: var(--t-md);
+  font-weight: 600;
+}
+.drill-progress {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+.drill-progress span {
+  width: 18px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--meter-off);
+  transition: background 0.3s;
+}
+.drill-progress span.now {
+  background: var(--muted);
+}
+.drill-progress span.on {
+  background: var(--orange);
+}
+.drill-line {
+  max-width: 44ch;
+  min-height: 2.6em;
+  font-size: var(--t-lg);
+  line-height: 1.35;
+}
+.drill-line em,
+.drill-heard,
+.drill-word {
+  font-family: var(--serif);
+  font-style: italic;
+}
+.drill-line em {
+  font-size: 1.1em;
+}
+.drill-heard {
+  min-height: 1.6em;
+  padding-left: var(--s3);
+  border-left: 2px solid var(--orange);
+  font-size: 1.375rem;
+  line-height: 1.3;
+}
+.drill-heard.empty {
+  border-left-color: var(--line);
+  color: var(--muted);
+  font-size: var(--t-md);
+}
+.drill-note {
+  color: var(--error-fg);
+}
+.drill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s3);
+}
+.drill-actions .small-btn {
+  margin-top: 0;
+}
+.drill-spacer {
+  flex: 1;
+}
+.drill-type {
+  display: flex;
+  gap: var(--s2);
+  flex: 1 1 260px;
+}
+.drill-type .input {
+  flex: 1;
+  min-width: 0;
+}
+.mic-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 44px;
+  padding: 0 var(--s5) 0 var(--s4);
+  border: 0;
+  border-radius: 999px;
+  background: var(--orange);
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mic-btn:hover:not(:disabled) {
+  background: var(--orange-press);
+}
+.mic-btn:disabled:not(.on) {
+  opacity: 0.45;
+  cursor: default;
+}
+.mic-btn.on {
+  cursor: default;
+}
+.mic-btn.on::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--orange);
+  border-radius: inherit;
+  animation: mic-ring 1.3s ease-out infinite;
+}
+@keyframes mic-ring {
+  from {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.18, 1.4);
+  }
+}
+.drill-results {
+  display: grid;
+  gap: var(--s2);
+}
+.drill-results li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s2) var(--s3);
+  padding-bottom: var(--s2);
+  border-bottom: 1px solid var(--line);
+}
+.drill-word {
+  font-size: 1.25rem;
+}
+.drill-tag {
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+.drill-results .muted + .drill-tag {
+  margin-left: auto;
+}
+.drill-tag.ok {
+  border-color: transparent;
+  background: var(--focus-bg);
+  color: var(--accent-ink);
+}
+@media (max-width: 520px) {
+  .quick-start {
+    grid-template-columns: 1fr;
+  }
+  .drill-results .muted + .drill-tag {
+    margin-left: 0;
+  }
+}

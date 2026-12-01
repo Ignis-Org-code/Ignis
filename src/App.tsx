@@ -9,6 +9,7 @@ import { ReportDetail, Reports } from "./pages/Reports";
 import { Placeholder, Practice } from "./pages/Practice";
 import { Privacy, PublicPrivacy } from "./pages/Privacy";
 import { Costs } from "./pages/Costs";
+import { Room } from "./pages/Room";
 
 export function App() {
   const { session, t } = useApp();
@@ -39,6 +40,9 @@ export function App() {
       break;
     case "practice":
       content = <Practice />;
+      break;
+    case "join":
+      content = <Room />;
       break;
     case "privacy":
       content = <Privacy />;

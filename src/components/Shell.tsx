@@ -3,6 +3,8 @@ import { useApp } from "../lib/app-context";
 import { href } from "../lib/router";
 import { Icon, Wordmark } from "./bits";
 import { Prefs } from "./Prefs";
+import { IgnisPresence } from "./IgnisPresence";
+import { MeetingLayer } from "./LiveCard";
 
 type Item = { path: string; label: string };
 
@@ -138,6 +140,9 @@ export function Shell({ current, children }: { current: string; children: ReactN
       <main id="main" className="main" tabIndex={-1}>
         {children}
       </main>
+
+      <IgnisPresence />
+      <MeetingLayer />
     </div>
   );
 }
