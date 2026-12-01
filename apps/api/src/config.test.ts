@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { ConfigError, parseConfig } from "./config.js";
+
+const secret = "x".repeat(32);
+
+describe("parseConfig", () => {
+  it("applies defaults when only the required values are set", () => {
+    const config = parseConfig({ SESSION_SECRET: secret });
+    expect(config).toMatchObject({
+      NODE_ENV: "development",
+      HOST: "127.0.0.1",
+      PORT: 3000,
+      WEB_ORIGIN: "http://localhost:5173",
+      STT_PROVIDER: "fake",
+      FEATURE_AUTO_STUTTER_DETECTOR: true,
+      FEATURE_DEMO_MODE: false,
+    });
+    expect(config.DATABASE_URL).toBeUndefined();
+  });
+
+  it("fails with a clear message when SESSION_SECRET is missing", () => {
+    expect(() => parseConfig({})).toThrow(ConfigError);
+    expect(() => parseConfig({})).toThrow(/SESSION_SECRET: is required/);
+    expect(() => parseConfig({})).toThrow(/\.env\.example/);
+  });
+
+  it("treats empty values as not set", () => {
+    expect(parseConfig({ SESSION_SECRET: secret, PORT: "", DATABASE_URL: "  " }).PORT).toBe(3000);
+  });
+
+  it("parses numbers and boolean flags", () => {
+    const config = parseConfig({ SESSION_SECRET: secret, PORT: "8080", FEATURE_DEMO_MODE: "true", FEATURE_AUTO_STUTTER_DETECTOR: "0" });
+    expect(config.PORT).toBe(8080);
+    expect(config.FEATURE_DEMO_MODE).toBe(true);
+    expect(config.FEATURE_AUTO_STUTTER_DETECTOR).toBe(false);
+  });
+
+  it("requires DATABASE_URL in production", () => {
+    expect(() => parseConfig({ SESSION_SECRET: secret, NODE_ENV: "production" })).toThrow(/DATABASE_URL: is required in production/);
+  });
+
+  it("lists every problem at once and never echoes values", () => {
+    const leaked = "sk-wrong-prefix-supersecret";
+    try {
+      parseConfig({ SESSION_SECRET: "short", PORT: "abc", ANTHROPIC_API_KEY: leaked });
+      expect.unreachable();
+    } catch (err) {
+      const e = err as ConfigError;
+      expect(e.problems.map((p) => p.split(":")[0])).toEqual(expect.arrayContaining(["SESSION_SECRET", "PORT", "ANTHROPIC_API_KEY"]));
+      expect(e.message).not.toContain(leaked);
+      expect(e.message).not.toContain("short");
+    }
+  });
+});

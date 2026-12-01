@@ -1,0 +1,77 @@
+import { existsSync } from "node:fs";
+import { z } from "zod";
+
+// All environment variables the API reads, validated once at startup.
+// Documented in apps/api/.env.example. Secrets live only here (never in apps/web).
+
+const bool = z.enum(["true", "false", "1", "0"]).transform((v) => v === "true" || v === "1");
+
+const schema = z
+  .object({
+    NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+    HOST: z.string().min(1).default("127.0.0.1"),
+    PORT: z.coerce.number({ error: "must be a number" }).int().min(1).max(65535).default(3000),
+    LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+
+    /** Origin of the web app, for CORS and cookies. */
+    WEB_ORIGIN: z.url().default("http://localhost:5173"),
+
+    /** Signs session cookies. Generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" */
+    SESSION_SECRET: z.string({ error: "is required" }).min(32, "must be at least 32 characters"),
+
+    /** Postgres (Supabase) connection string. Empty in development = local PGlite in DATA_DIR. */
+    DATABASE_URL: z.url().optional(),
+    DATA_DIR: z.string().min(1).default(".data"),
+
+    /** Claude API. Needed from the AI service layer on (hints, translation, summary, improvements). */
+    ANTHROPIC_API_KEY: z.string().startsWith("sk-ant-").optional(),
+    LLM_FAST_MODEL: z.string().min(1).default("claude-haiku-5-5"),
+    LLM_SMART_MODEL: z.string().min(1).default("claude-sonnet-5-5"),
+
+    /** Speech-to-text provider (D-03). "fake" replays a fixed transcript (tests and demo mode). */
+    STT_PROVIDER: z.enum(["fake"]).default("fake"),
+    STT_API_KEY: z.string().min(1).optional(),
+
+    /** Feature flags (MVP section 18). */
+    FEATURE_AUTO_STUTTER_DETECTOR: bool.default(true),
+    FEATURE_TRANSLATE_DIRECTION_SELECTOR: bool.default(true),
+    FEATURE_DEMO_MODE: bool.default(false),
+  })
+  .superRefine((env, ctx) => {
+    if (env.NODE_ENV === "production" && !env.DATABASE_URL) {
+      ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "is required in production" });
+    }
+  });
+
+export type Config = z.infer<typeof schema>;
+
+export class ConfigError extends Error {
+  constructor(readonly problems: string[]) {
+    super(
+      [
+        "Invalid environment configuration:",
+        ...problems.map((p) => `  - ${p}`),
+        "",
+        "Copy apps/api/.env.example to apps/api/.env and fill in the values.",
+      ].join("\n"),
+    );
+    this.name = "ConfigError";
+  }
+}
+
+/** Validates an env object. Empty strings count as "not set", so `KEY=` in .env falls back to the default. */
+export function parseConfig(env: Record<string, string | undefined>): Config {
+  const cleaned = Object.fromEntries(Object.entries(env).filter(([, v]) => v !== undefined && v.trim() !== ""));
+  const result = schema.safeParse(cleaned);
+  if (!result.success) {
+    // Messages name the variable only, never its value.
+    throw new ConfigError(result.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`));
+  }
+  return Object.freeze(result.data);
+}
+
+/** Loads `.env` from the working directory (if present) into process.env, then validates. */
+export function loadConfig(envFile = ".env"): Config {
+  if (existsSync(envFile)) process.loadEnvFile(envFile);
+  return parseConfig(process.env);
+}
