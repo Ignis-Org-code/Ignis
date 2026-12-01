@@ -8,6 +8,7 @@ import { Words } from "./pages/Words";
 import { ReportDetail, Reports } from "./pages/Reports";
 import { Placeholder, Practice } from "./pages/Practice";
 import { Privacy, PublicPrivacy } from "./pages/Privacy";
+import { Costs } from "./pages/Costs";
 
 export function App() {
   const { session, t } = useApp();
@@ -41,6 +42,10 @@ export function App() {
       break;
     case "privacy":
       content = <Privacy />;
+      break;
+    case "costs":
+      // Admins only: everyone else gets the same "no page here" as an unknown address.
+      content = session.isAdmin ? <Costs /> : <Placeholder title={t.notFound} />;
       break;
     default: {
       const item = nav.flatMap((g) => g.items).find((i) => i.path === page);

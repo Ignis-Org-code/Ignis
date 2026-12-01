@@ -2,6 +2,7 @@
 // shape the real endpoints should, so swapping in fetch() calls later is local to this file.
 import type { Session } from "./app-context";
 import { meetingDetails, type MeetingDetail } from "./meeting-data";
+import { costPeriod, meetingCosts, type MeetingCost } from "./cost-data";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -66,4 +67,10 @@ export async function reprocessMeeting(id: string): Promise<MeetingDetail | null
 /** POST /improvements/:id/train: sets marked_for_training (on) or clears it (off). */
 export async function markForTraining(_improvementId: string, _on: boolean): Promise<void> {
   await wait(250);
+}
+
+/** GET /admin/costs?from&to: cost per meeting from the STT/LLM call log (admins only). */
+export async function getCosts(): Promise<{ from: string; to: string; meetings: MeetingCost[] }> {
+  await wait(400);
+  return { ...costPeriod, meetings: meetingCosts };
 }

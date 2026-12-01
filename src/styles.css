@@ -1273,3 +1273,69 @@ select {
     display: none;
   }
 }
+
+/* ---------- costs (E7-3) ---------- */
+.cost-tiles {
+  margin: 0 0 var(--s3);
+}
+.stat-tile.focus {
+  background: var(--focus-bg);
+  border: 1px solid var(--orange);
+}
+.costs {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+}
+.costs th,
+.costs td {
+  text-align: left;
+  padding: var(--s2) var(--s2) var(--s2) 0;
+  border-top: 1px solid var(--line);
+  vertical-align: baseline;
+}
+.costs thead th {
+  border-top: 0;
+  font-size: var(--t-xs);
+  color: var(--muted);
+  font-weight: 600;
+}
+.costs .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.costs .strong,
+.costs tfoot th {
+  font-weight: 600;
+}
+.costs tfoot th,
+.costs tfoot td {
+  border-top: 2px solid var(--line);
+}
+.cost-calls td {
+  border-top: 0;
+  padding-top: 0;
+}
+.call-list {
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+}
+.call-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s3);
+  padding: var(--s1) 0;
+}
+.cost-foot {
+  margin-top: var(--s3);
+}
+@media (max-width: 520px) {
+  .costs th:nth-child(2),
+  .costs td:nth-child(2),
+  .costs th:nth-child(3),
+  .costs td:nth-child(3) {
+    display: none;
+  }
+}

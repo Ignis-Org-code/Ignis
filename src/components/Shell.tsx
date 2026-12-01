@@ -42,6 +42,7 @@ export function useNav() {
         { path: "connections", label: t.navConnections },
         { path: "audit", label: t.navAudit },
         { path: "regions", label: t.navRegions },
+        { path: "costs", label: t.navCosts },
         { path: "billing", label: t.navBilling },
       ],
     });

@@ -23,6 +23,7 @@ Open http://localhost:5173. In the preview, any company address works except `no
 | `#/reports`, `#/reports/:id` | Report list and one report: next-time focus, what went well, sentences put right. |
 | `#/practice` | How practice works, with the desktop-app notice. |
 | `#/privacy` | Privacy notice and pilot terms (EN/PT). Open signed in or out; linked from sign-in and the menu. Fill the `PILOT` values in `src/lib/legal.ts` before the pilot — gaps show as "[to confirm]". |
+| `#/costs` | Admins only. Cost per meeting (speech-to-text + AI) from the call log, with the estimate for a 30-minute meeting. Data from `getCosts` in `src/lib/api.ts`. |
 | Other menu items | Placeholder page until each one is built. The Company group shows only for admins. |
 
 ## Where to plug in the backend
