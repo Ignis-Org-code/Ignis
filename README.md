@@ -26,6 +26,26 @@ npm run dev        # API em http://localhost:3000 e web em http://localhost:5173
 
 Só um dos dois: `npm run dev:api` ou `npm run dev:web`.
 
+## Banco de dados
+
+Postgres, com schema em `apps/api/src/db/schema.ts` (Drizzle) e migrações SQL em `apps/api/migrations/`.
+
+- **Local (padrão):** sem `DATABASE_URL`, a API usa PGlite (Postgres em WebAssembly) em `apps/api/.data/pglite`. Não precisa instalar nada. O `npm run dev` aplica as migrações pendentes ao subir.
+- **Supabase / Postgres:** coloque a connection string em `DATABASE_URL`. Nesse caso as migrações **não** rodam sozinhas: use `npm run db:migrate -w @ignis/api`.
+
+| Comando (`npm run <cmd> -w @ignis/api`) | O que faz                                                                              |
+| --------------------------------------- | -------------------------------------------------------------------------------------- |
+| `db:status`                             | Lista as migrações e quais estão aplicadas                                             |
+| `db:migrate`                            | Aplica as pendentes                                                                    |
+| `db:rollback` (`-- 3` para várias)      | Desfaz a última (ou as N últimas)                                                      |
+| `db:seed`                               | Insere os dados de exemplo (empresa `acme`, usuária `ana.souza@acme.com`); não duplica |
+| `db:reset`                              | Desfaz tudo, migra e insere os dados de exemplo                                        |
+| `db:generate -- --name <nome>`          | Gera uma migração nova a partir do `schema.ts`                                         |
+
+Com PGlite, pare o `npm run dev` antes desses comandos: só um processo por vez abre o banco local.
+
+**Mudando o schema:** edite `schema.ts`, rode `db:generate`, revise o SQL gerado e escreva o `NNNN_nome.down.sql` correspondente (o teste `db.test.ts` falha se faltar). O CI aplica, desfaz e reaplica todas as migrações num banco limpo.
+
 ## Variáveis de ambiente e segredos
 
 - Todas as variáveis da API estão documentadas em `apps/api/.env.example` e são validadas na inicialização (`apps/api/src/config.ts`). Se algo estiver faltando ou inválido, a API não sobe e lista cada problema pelo nome da variável, sem mostrar valores.
