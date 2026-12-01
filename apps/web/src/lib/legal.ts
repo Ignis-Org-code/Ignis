@@ -21,7 +21,7 @@ export type Para = Part[];
 export type Section = { id: string; title: string; body: (Para | { list: Para[] })[] };
 
 const gap = { gap: true } as const;
-const v = <X,>(x: X | null, f: (x: X) => string): Part => (x === null ? gap : f(x));
+const v = <X>(x: X | null, f: (x: X) => string): Part => (x === null ? gap : f(x));
 
 export function legal(lang: Lang): { title: string; intro: string; draft: string; updated: string; gapLabel: string; sections: Section[] } {
   const P = PILOT;
@@ -40,15 +40,23 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
           id: "pilot",
           title: "Sobre o piloto",
           body: [
-            ["O Ignis está em fase de piloto com a sua empresa. Algumas funções ainda estão sendo construídas, podem mudar ou ficar fora do ar, e não há garantia de disponibilidade."],
-            ["O Ignis é uma IA. As dicas, correções e o retorno da prática podem ter erros. Use-os como apoio para aprender inglês, não como avaliação oficial."],
+            [
+              "O Ignis está em fase de piloto com a sua empresa. Algumas funções ainda estão sendo construídas, podem mudar ou ficar fora do ar, e não há garantia de disponibilidade.",
+            ],
+            [
+              "O Ignis é uma IA. As dicas, correções e o retorno da prática podem ter erros. Use-os como apoio para aprender inglês, não como avaliação oficial.",
+            ],
           ],
         },
         {
           id: "who",
           title: "Quem é responsável",
           body: [
-            ["O Ignis é oferecido por ", who, ". Sua empresa escolheu usar o Ignis e decide quem participa do piloto; o Ignis trata os dados para prestar o serviço à sua empresa, conforme a Lei Geral de Proteção de Dados (LGPD)."],
+            [
+              "O Ignis é oferecido por ",
+              who,
+              ". Sua empresa escolheu usar o Ignis e decide quem participa do piloto; o Ignis trata os dados para prestar o serviço à sua empresa, conforme a Lei Geral de Proteção de Dados (LGPD).",
+            ],
             ["Dúvidas ou pedidos sobre seus dados: ", email, "."],
           ],
         },
@@ -59,7 +67,9 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
             {
               list: [
                 ["Seu e-mail de trabalho e a empresa a que você pertence, para você entrar."],
-                ["A transcrição das reuniões em que o Ignis está ligado. O áudio é transcrito enquanto você fala e não é guardado: nenhuma gravação fica salva."],
+                [
+                  "A transcrição das reuniões em que o Ignis está ligado. O áudio é transcrito enquanto você fala e não é guardado: nenhuma gravação fica salva.",
+                ],
                 ["As dicas, traduções, o resumo e as melhorias gerados a partir dessa transcrição."],
                 ["As palavras que você precisou, as correções e os relatórios gerados depois de cada reunião."],
                 ["Suas respostas nos exercícios de treino."],
@@ -72,14 +82,18 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
           id: "consent",
           title: "Consentimento",
           body: [
-            ["Antes de cada reunião o Ignis mostra um aviso de transcrição e pede o seu aceite. Sem aceite, a captura não começa, e a data do aceite fica registrada na reunião. Um indicador fica visível o tempo todo enquanto o Ignis transcreve, e você pode encerrar quando quiser."],
+            [
+              "Antes de cada reunião o Ignis mostra um aviso de transcrição e pede o seu aceite. Sem aceite, a captura não começa, e a data do aceite fica registrada na reunião. Um indicador fica visível o tempo todo enquanto o Ignis transcreve, e você pode encerrar quando quiser.",
+            ],
           ],
         },
         {
           id: "use",
           title: "Para que usamos",
           body: [
-            ["Só para ajudar você a falar inglês no trabalho: mostrar dicas, montar seus relatórios e preparar a prática. Não vendemos seus dados e não os usamos para publicidade."],
+            [
+              "Só para ajudar você a falar inglês no trabalho: mostrar dicas, montar seus relatórios e preparar a prática. Não vendemos seus dados e não os usamos para publicidade.",
+            ],
             ["O Ignis não é uma ferramenta para avaliar o seu desempenho no trabalho."],
           ],
         },
@@ -87,7 +101,9 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
           id: "see",
           title: "Quem vê",
           body: [
-            ["Suas palavras, relatórios e transcrições são privados: só você os vê. Os administradores da sua empresa gerenciam membros e configurações."],
+            [
+              "Suas palavras, relatórios e transcrições são privados: só você os vê. Os administradores da sua empresa gerenciam membros e configurações.",
+            ],
             ["Os dados ficam guardados em: ", v(P.dataRegion, (r) => r.pt), "."],
           ],
         },
@@ -109,8 +125,14 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
           id: "rights",
           title: "Seus direitos",
           body: [
-            ["Pela LGPD, você pode pedir para ver, corrigir, exportar ou apagar seus dados, e saber com quem eles são compartilhados. Escreva para ", email, ". Você também pode deixar o piloto a qualquer momento."],
-            ["Você mesmo pode apagar qualquer reunião: abra o relatório dela e use “Apagar esta reunião”. A transcrição, as dicas, traduções, o resumo e as melhorias são apagados de vez."],
+            [
+              "Pela LGPD, você pode pedir para ver, corrigir, exportar ou apagar seus dados, e saber com quem eles são compartilhados. Escreva para ",
+              email,
+              ". Você também pode deixar o piloto a qualquer momento.",
+            ],
+            [
+              "Você mesmo pode apagar qualquer reunião: abra o relatório dela e use “Apagar esta reunião”. A transcrição, as dicas, traduções, o resumo e as melhorias são apagados de vez.",
+            ],
           ],
         },
         {
@@ -120,7 +142,9 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
             {
               list: [
                 ["Avise as outras pessoas da reunião que o Ignis está ligado, antes de começar."],
-                ["Não use o Ignis em conversas que você não tem permissão para gravar, ou que tenham informações que sua empresa não permite compartilhar."],
+                [
+                  "Não use o Ignis em conversas que você não tem permissão para gravar, ou que tenham informações que sua empresa não permite compartilhar.",
+                ],
                 ["Use sua própria conta. Não compartilhe o código de acesso."],
               ],
             },
@@ -129,9 +153,7 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
         {
           id: "changes",
           title: "Mudanças",
-          body: [
-            ["Se este texto mudar durante o piloto, a data acima muda e avisamos você no app antes de a mudança valer."],
-          ],
+          body: [["Se este texto mudar durante o piloto, a data acima muda e avisamos você no app antes de a mudança valer."]],
         },
       ],
     };
@@ -148,15 +170,23 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
         id: "pilot",
         title: "About the pilot",
         body: [
-          ["Ignis is in a pilot with your company. Some features are still being built, may change or be unavailable, and there's no guaranteed uptime."],
-          ["Ignis is an AI. Hints, corrections and practice feedback can be wrong. Use them as help with learning English, not as an official assessment."],
+          [
+            "Ignis is in a pilot with your company. Some features are still being built, may change or be unavailable, and there's no guaranteed uptime.",
+          ],
+          [
+            "Ignis is an AI. Hints, corrections and practice feedback can be wrong. Use them as help with learning English, not as an official assessment.",
+          ],
         ],
       },
       {
         id: "who",
         title: "Who is responsible",
         body: [
-          ["Ignis is provided by ", who, ". Your company chose to use Ignis and decides who takes part in the pilot; Ignis handles data to provide the service to your company, under Brazil's General Data Protection Law (LGPD)."],
+          [
+            "Ignis is provided by ",
+            who,
+            ". Your company chose to use Ignis and decides who takes part in the pilot; Ignis handles data to provide the service to your company, under Brazil's General Data Protection Law (LGPD).",
+          ],
           ["Questions or requests about your data: ", email, "."],
         ],
       },
@@ -180,14 +210,18 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
         id: "consent",
         title: "Consent",
         body: [
-          ["Before each meeting Ignis shows a transcription notice and asks for your consent. Without it, capture doesn't start, and the time you agreed is saved with the meeting. An indicator stays visible the whole time Ignis is transcribing, and you can end it whenever you want."],
+          [
+            "Before each meeting Ignis shows a transcription notice and asks for your consent. Without it, capture doesn't start, and the time you agreed is saved with the meeting. An indicator stays visible the whole time Ignis is transcribing, and you can end it whenever you want.",
+          ],
         ],
       },
       {
         id: "use",
         title: "What we use it for",
         body: [
-          ["Only to help you speak English at work: showing hints, building your reports and preparing practice. We don't sell your data or use it for advertising."],
+          [
+            "Only to help you speak English at work: showing hints, building your reports and preparing practice. We don't sell your data or use it for advertising.",
+          ],
           ["Ignis is not a tool for rating your performance at work."],
         ],
       },
@@ -217,8 +251,14 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
         id: "rights",
         title: "Your rights",
         body: [
-          ["Under the LGPD you can ask to see, correct, export or delete your data, and to know who it's shared with. Write to ", email, ". You can also leave the pilot at any time."],
-          ["You can delete any meeting yourself: open its report and use “Delete this meeting”. The transcript, hints, translations, summary and improvements are erased for good."],
+          [
+            "Under the LGPD you can ask to see, correct, export or delete your data, and to know who it's shared with. Write to ",
+            email,
+            ". You can also leave the pilot at any time.",
+          ],
+          [
+            "You can delete any meeting yourself: open its report and use “Delete this meeting”. The transcript, hints, translations, summary and improvements are erased for good.",
+          ],
         ],
       },
       {
@@ -228,7 +268,9 @@ export function legal(lang: Lang): { title: string; intro: string; draft: string
           {
             list: [
               ["Tell the other people in a meeting that Ignis is on, before you start."],
-              ["Don't use Ignis in conversations you aren't allowed to record, or that contain information your company doesn't allow you to share."],
+              [
+                "Don't use Ignis in conversations you aren't allowed to record, or that contain information your company doesn't allow you to share.",
+              ],
               ["Use your own account. Don't share your sign-in code."],
             ],
           },

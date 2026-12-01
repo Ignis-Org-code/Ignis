@@ -121,7 +121,9 @@ function Metrics({ x, durationMin }: { x: SpeechMetrics; durationMin: number }) 
         <div className="stat-tile">
           <p className="stat-label">{t.fillersTitle}</p>
           <p className="stat-value">{x.fillers.count}</p>
-          {x.fillers.examples.length > 0 && <p className="small muted">{t.fillersExamples(x.fillers.examples.map((e) => `“${e}”`).join(", "))}</p>}
+          {x.fillers.examples.length > 0 && (
+            <p className="small muted">{t.fillersExamples(x.fillers.examples.map((e) => `“${e}”`).join(", "))}</p>
+          )}
         </div>
         <div className="stat-tile">
           <p className="stat-label">{t.stuckTitle}</p>

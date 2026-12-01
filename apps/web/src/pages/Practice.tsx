@@ -188,7 +188,8 @@ function QuickPractice({ onAgain, onExit }: { onAgain: () => void; onExit: () =>
     if (phase === "listening" && typing) inputRef.current?.focus();
   }, [phase, typing]);
 
-  const flame: FlameState = phase === "speaking" ? "speaking" : phase === "checking" ? "thinking" : phase === "listening" ? "listening" : "rest";
+  const flame: FlameState =
+    phase === "speaking" ? "speaking" : phase === "checking" ? "thinking" : phase === "listening" ? "listening" : "rest";
   const status = phase === "speaking" ? t.drillSpeaking : phase === "checking" ? t.thinkingPractice : t.drillYourTurn;
 
   if (phase === "done") {
@@ -278,7 +279,16 @@ function QuickPractice({ onAgain, onExit }: { onAgain: () => void; onExit: () =>
           </form>
         ) : (
           <button type="button" className={`mic-btn ${micOn ? "on" : ""}`} disabled={!yourTurn || micOn} onClick={startMic}>
-            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+            >
               <rect x="9" y="3" width="6" height="11" rx="3" />
               <path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
             </svg>

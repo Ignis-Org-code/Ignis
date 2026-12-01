@@ -3,11 +3,7 @@ import { useEffect, useState } from "react";
 // Hash routing (#/overview, #/reports/r-2711) so the app works on any static host
 // and on company subdomains without server rewrites.
 export function useRoute(): string[] {
-  const read = () =>
-    window.location.hash
-      .replace(/^#\/?/, "")
-      .split("/")
-      .filter(Boolean);
+  const read = () => window.location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
   const [parts, setParts] = useState<string[]>(read);
   useEffect(() => {
     const onChange = () => {

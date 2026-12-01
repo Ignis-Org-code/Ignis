@@ -59,4 +59,3 @@ export function App() {
 
   return <Shell current={page}>{content}</Shell>;
 }
-

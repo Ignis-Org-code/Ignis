@@ -34,7 +34,12 @@ export const meetingDetails: Record<string, MeetingDetail> = {
     durationMin: 32,
     transcript: [
       { id: "s1", speaker: "others", startMs: 0, text: "Thanks for joining. Can you give us a quick update on the slides?" },
-      { id: "s2", speaker: "me", startMs: 6200, text: "Yes. I finish the slides yesterday, but the numbers from the… um… the spreadsheet are still missing." },
+      {
+        id: "s2",
+        speaker: "me",
+        startMs: 6200,
+        text: "Yes. I finish the slides yesterday, but the numbers from the… um… the spreadsheet are still missing.",
+      },
       { id: "s3", speaker: "others", startMs: 15800, text: "Okay. Is that blocking the client review on Friday?" },
       { id: "s4", speaker: "me", startMs: 21400, text: "A little. I think we need to postpone the review to Monday." },
       { id: "s5", speaker: "others", startMs: 27900, text: "That works for us. Let's lock Monday and I'll tell the client today." },
@@ -62,7 +67,13 @@ export const meetingDetails: Record<string, MeetingDetail> = {
       decisions: ["Revisão com o cliente passa para segunda-feira."],
       nextSteps: ["Enviar o deck final na sexta até o fim do dia.", "Avisar o cliente da nova data hoje."],
     },
-    metrics: { minutesSpoken: 6, wpm: 118, wpmRange: [110, 150], fillers: { count: 5, examples: ["um", "uh", "you know"] }, hints: { auto: 1, manual: 1 } },
+    metrics: {
+      minutesSpoken: 6,
+      wpm: 118,
+      wpmRange: [110, 150],
+      fillers: { count: 5, examples: ["um", "uh", "you know"] },
+      hints: { auto: 1, manual: 1 },
+    },
   },
   "r-2511": {
     id: "r-2511",
@@ -83,7 +94,13 @@ export const meetingDetails: Record<string, MeetingDetail> = {
       decisions: [],
       nextSteps: ["Falar com o gestor sobre o novo prazo de pagamento."],
     },
-    metrics: { minutesSpoken: 4, wpm: 104, wpmRange: [110, 150], fillers: { count: 3, examples: ["uh", "like"] }, hints: { auto: 1, manual: 0 } },
+    metrics: {
+      minutesSpoken: 4,
+      wpm: 104,
+      wpmRange: [110, 150],
+      fillers: { count: 3, examples: ["uh", "like"] },
+      hints: { auto: 1, manual: 0 },
+    },
   },
   // Kept as "failed" so the preview shows the failure state and its retry.
   "r-2211": {
@@ -92,7 +109,12 @@ export const meetingDetails: Record<string, MeetingDetail> = {
     durationMin: 18,
     transcript: [
       { id: "s1", speaker: "others", startMs: 0, text: "What's the deadline for the rollout?" },
-      { id: "s2", speaker: "me", startMs: 3900, text: "The deadline is the end of the month. We have an umbrella plan for the three teams." },
+      {
+        id: "s2",
+        speaker: "me",
+        startMs: 3900,
+        text: "The deadline is the end of the month. We have an umbrella plan for the three teams.",
+      },
     ],
     hints: [{ atMs: 4500, suggestion: "deadline", gloss: "prazo", trigger: "auto", accepted: false }],
     translations: [],
@@ -118,14 +140,54 @@ export const minutesSpokenThisWeek = 23;
 export type RecurringError = { pattern: string; label: { en: string; pt: string }; count: number; lastSeen: string };
 /** Top recurring errors and expressions (error_stats), most frequent first. */
 export const recurring: RecurringError[] = [
-  { pattern: "“I finish yesterday” → “I finished yesterday”", label: { en: "Verb tense", pt: "Tempo verbal" }, count: 9, lastSeen: "2026-11-27T18:34:00-03:00" },
-  { pattern: "“You can send…?” → “Can you send…?”", label: { en: "Questions", pt: "Perguntas" }, count: 7, lastSeen: "2026-11-25T16:34:00-03:00" },
+  {
+    pattern: "“I finish yesterday” → “I finished yesterday”",
+    label: { en: "Verb tense", pt: "Tempo verbal" },
+    count: 9,
+    lastSeen: "2026-11-27T18:34:00-03:00",
+  },
+  {
+    pattern: "“You can send…?” → “Can you send…?”",
+    label: { en: "Questions", pt: "Perguntas" },
+    count: 7,
+    lastSeen: "2026-11-25T16:34:00-03:00",
+  },
   { pattern: "“pretend” → “intend”", label: { en: "False friend", pt: "Falso cognato" }, count: 5, lastSeen: "2026-11-27T18:34:00-03:00" },
-  { pattern: "“I will travel” → “I'm traveling”", label: { en: "Future plans", pt: "Planos futuros" }, count: 4, lastSeen: "2026-11-20T10:00:00-03:00" },
-  { pattern: "“I need finish” → “I need to finish”", label: { en: "Grammar", pt: "Gramática" }, count: 4, lastSeen: "2026-11-18T15:10:00-03:00" },
-  { pattern: "“actually” → “currently”", label: { en: "False friend", pt: "Falso cognato" }, count: 3, lastSeen: "2026-11-24T09:30:00-03:00" },
-  { pattern: "“make a question” → “ask a question”", label: { en: "Word choice", pt: "Escolha de palavra" }, count: 3, lastSeen: "2026-11-21T14:00:00-03:00" },
+  {
+    pattern: "“I will travel” → “I'm traveling”",
+    label: { en: "Future plans", pt: "Planos futuros" },
+    count: 4,
+    lastSeen: "2026-11-20T10:00:00-03:00",
+  },
+  {
+    pattern: "“I need finish” → “I need to finish”",
+    label: { en: "Grammar", pt: "Gramática" },
+    count: 4,
+    lastSeen: "2026-11-18T15:10:00-03:00",
+  },
+  {
+    pattern: "“actually” → “currently”",
+    label: { en: "False friend", pt: "Falso cognato" },
+    count: 3,
+    lastSeen: "2026-11-24T09:30:00-03:00",
+  },
+  {
+    pattern: "“make a question” → “ask a question”",
+    label: { en: "Word choice", pt: "Escolha de palavra" },
+    count: 3,
+    lastSeen: "2026-11-21T14:00:00-03:00",
+  },
   { pattern: "“informations” → “information”", label: { en: "Grammar", pt: "Gramática" }, count: 2, lastSeen: "2026-11-19T11:20:00-03:00" },
-  { pattern: "“since two years” → “for two years”", label: { en: "Prepositions", pt: "Preposições" }, count: 2, lastSeen: "2026-11-14T16:45:00-03:00" },
-  { pattern: "“discuss about” → “discuss”", label: { en: "Word choice", pt: "Escolha de palavra" }, count: 2, lastSeen: "2026-11-12T10:15:00-03:00" },
+  {
+    pattern: "“since two years” → “for two years”",
+    label: { en: "Prepositions", pt: "Preposições" },
+    count: 2,
+    lastSeen: "2026-11-14T16:45:00-03:00",
+  },
+  {
+    pattern: "“discuss about” → “discuss”",
+    label: { en: "Word choice", pt: "Escolha de palavra" },
+    count: 2,
+    lastSeen: "2026-11-12T10:15:00-03:00",
+  },
 ];

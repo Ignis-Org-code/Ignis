@@ -25,7 +25,12 @@ export function Costs() {
 
   const locale = lang === "pt" ? "pt-BR" : "en-US";
   const usd = (v: number, digits = 2) =>
-    new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+    new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: "USD",
+      minimumFractionDigits: digits,
+      maximumFractionDigits: digits,
+    }).format(v);
   const num = (v: number) => new Intl.NumberFormat(locale).format(v);
   const day = (iso: string) => new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(new Date(`${iso}T12:00:00`));
 
@@ -121,8 +126,18 @@ export function Costs() {
                       </button>
                       <span className="muted small"> · {t.minutesShort(m.durationMin)}</span>
                     </td>
-                    <td className="num">{usd(sumCost(m.calls, (c) => isStt(c.kind)), 3)}</td>
-                    <td className="num">{usd(sumCost(m.calls, (c) => !isStt(c.kind)), 3)}</td>
+                    <td className="num">
+                      {usd(
+                        sumCost(m.calls, (c) => isStt(c.kind)),
+                        3,
+                      )}
+                    </td>
+                    <td className="num">
+                      {usd(
+                        sumCost(m.calls, (c) => !isStt(c.kind)),
+                        3,
+                      )}
+                    </td>
                     <td className="num strong">{usd(sumCost(m.calls), 3)}</td>
                   </tr>
                   {open === m.id && (
@@ -138,8 +153,18 @@ export function Costs() {
             <tfoot>
               <tr>
                 <th scope="row">{t.costTotal}</th>
-                <td className="num">{usd(ms.reduce((s, m) => s + sumCost(m.calls, (c) => isStt(c.kind)), 0), 3)}</td>
-                <td className="num">{usd(ms.reduce((s, m) => s + sumCost(m.calls, (c) => !isStt(c.kind)), 0), 3)}</td>
+                <td className="num">
+                  {usd(
+                    ms.reduce((s, m) => s + sumCost(m.calls, (c) => isStt(c.kind)), 0),
+                    3,
+                  )}
+                </td>
+                <td className="num">
+                  {usd(
+                    ms.reduce((s, m) => s + sumCost(m.calls, (c) => !isStt(c.kind)), 0),
+                    3,
+                  )}
+                </td>
                 <td className="num strong">{usd(total, 3)}</td>
               </tr>
             </tfoot>

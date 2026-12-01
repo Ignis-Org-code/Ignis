@@ -43,8 +43,7 @@ export function Overview() {
                 <li key={m.wordId}>
                   <span className="move-word">{w.word}</span>
                   <span className="move-path muted">
-                    {stageName(t, m.from)} <span aria-hidden="true">›</span>{" "}
-                    <span className="fg">{stageName(t, m.to)}</span>
+                    {stageName(t, m.from)} <span aria-hidden="true">›</span> <span className="fg">{stageName(t, m.to)}</span>
                   </span>
                   <StageMeter stage={m.to} />
                 </li>
@@ -88,9 +87,15 @@ export function Overview() {
         <table className="recurring">
           <thead>
             <tr>
-              <th scope="col" className="sr-only">#</th>
-              <th scope="col" className="sr-only">{t.recurringTitle}</th>
-              <th scope="col" className="num">{t.timesCol}</th>
+              <th scope="col" className="sr-only">
+                #
+              </th>
+              <th scope="col" className="sr-only">
+                {t.recurringTitle}
+              </th>
+              <th scope="col" className="num">
+                {t.timesCol}
+              </th>
               <th scope="col">{t.lastSeen}</th>
             </tr>
           </thead>
