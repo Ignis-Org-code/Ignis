@@ -42,7 +42,11 @@ export function Privacy() {
             Array.isArray(b) ? (
               text(b, i)
             ) : (
-              <ul key={i}>{b.list.map((item, j) => <li key={j}>{text(item, j)}</li>)}</ul>
+              <ul key={i}>
+                {b.list.map((item, j) => (
+                  <li key={j}>{text(item, j)}</li>
+                ))}
+              </ul>
             ),
           )}
         </section>

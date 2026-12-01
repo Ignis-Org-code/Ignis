@@ -126,7 +126,9 @@ export function listen(onWords: (text: string) => void, onEnd: (r: ListenEnd) =>
     onWords(text);
   };
   r.onerror = (e) => {
-    error = { error: e.error === "not-allowed" || e.error === "service-not-allowed" ? "denied" : e.error === "no-speech" ? "silent" : "failed" };
+    error = {
+      error: e.error === "not-allowed" || e.error === "service-not-allowed" ? "denied" : e.error === "no-speech" ? "silent" : "failed",
+    };
   };
   r.onend = () => {
     if (!stopped) onEnd(text ? { text } : (error ?? { error: "silent" }));

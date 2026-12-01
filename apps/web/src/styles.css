@@ -393,7 +393,9 @@ select {
   width: 6px;
   border-radius: 3px;
   background: var(--meter-off);
-  transition: width 0.25s ease, background 0.25s ease;
+  transition:
+    width 0.25s ease,
+    background 0.25s ease;
 }
 .progress .done {
   background: var(--orange);

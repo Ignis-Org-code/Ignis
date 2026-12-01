@@ -26,13 +26,13 @@ Só um dos dois: `npm run dev:api` ou `npm run dev:web`.
 
 ## Comandos
 
-| Comando | O que faz |
-| --- | --- |
-| `npm run lint` | ESLint em todo o repositório |
-| `npm run format` / `format:check` | Prettier (escreve / só confere) |
-| `npm run typecheck` | TypeScript em todos os workspaces |
-| `npm test` | Vitest em todos os workspaces |
-| `npm run build` | Build de produção de todos os workspaces |
+| Comando                           | O que faz                                |
+| --------------------------------- | ---------------------------------------- |
+| `npm run lint`                    | ESLint em todo o repositório             |
+| `npm run format` / `format:check` | Prettier (escreve / só confere)          |
+| `npm run typecheck`               | TypeScript em todos os workspaces        |
+| `npm test`                        | Vitest em todos os workspaces            |
+| `npm run build`                   | Build de produção de todos os workspaces |
 
 O CI (`.github/workflows/ci.yml`) roda lint, formatação, typecheck, testes e build em cada PR.
 

@@ -73,7 +73,7 @@ const en = {
   findHint: "Enter your work email and we'll send you the addresses you can sign in to.",
   findSent: (e: string) => `If ${e} belongs to an Ignis company, its address is on the way.`,
   backToSignIn: "Back to sign in",
-  demoHint: "Preview: any company works except one named \"nope\". The code is 481920.",
+  demoHint: 'Preview: any company works except one named "nope". The code is 481920.',
   // overview
   hello: (name: string) => `Hello, ${name}`,
   thisWeek: "This week",
@@ -112,7 +112,8 @@ const en = {
   youSaid: "You said",
   better: "Better",
   deleteMeetingTitle: "Delete this meeting",
-  deleteMeetingBody: "Erases this meeting's transcript, hints, translations, summary and improvements, for good. Ignis never keeps the audio. Words you already added to My words keep their progress.",
+  deleteMeetingBody:
+    "Erases this meeting's transcript, hints, translations, summary and improvements, for good. Ignis never keeps the audio. Words you already added to My words keep their progress.",
   deleteMeeting: "Delete meeting",
   deleteMeetingConfirm: "Delete this meeting's transcript, summary and everything made from it? This can't be undone.",
   deleteForGood: "Yes, delete for good",
@@ -162,7 +163,8 @@ const en = {
   meetingLoadFailed: "The meeting couldn't be loaded.",
   retry: "Try again",
   processingTitle: "Your summary is being prepared",
-  processingBody: "Ignis is still processing this meeting. The summary and how you spoke appear here when they're ready, usually within a minute.",
+  processingBody:
+    "Ignis is still processing this meeting. The summary and how you spoke appear here when they're ready, usually within a minute.",
   failedTitle: "This meeting couldn't be processed",
   failedBody: "The transcript is safe. Try processing it again; if it keeps failing, tell us.",
   reprocess: "Process again",
@@ -337,7 +339,7 @@ const pt: Dict = {
   findHint: "Digite seu e-mail de trabalho e enviaremos os endereços em que você pode entrar.",
   findSent: (e) => `Se ${e} pertence a uma empresa Ignis, o endereço está a caminho.`,
   backToSignIn: "Voltar para entrar",
-  demoHint: "Prévia: qualquer empresa funciona, menos uma chamada \"nope\". O código é 481920.",
+  demoHint: 'Prévia: qualquer empresa funciona, menos uma chamada "nope". O código é 481920.',
   hello: (name) => `Olá, ${name}`,
   thisWeek: "Esta semana",
   meetingsWithIgnis: "reuniões com o Ignis",
@@ -373,7 +375,8 @@ const pt: Dict = {
   youSaid: "Você disse",
   better: "Melhor",
   deleteMeetingTitle: "Apagar esta reunião",
-  deleteMeetingBody: "Apaga de vez a transcrição desta reunião, as dicas, traduções, o resumo e as melhorias. O Ignis nunca guarda o áudio. As palavras que já estão em Minhas palavras mantêm o progresso.",
+  deleteMeetingBody:
+    "Apaga de vez a transcrição desta reunião, as dicas, traduções, o resumo e as melhorias. O Ignis nunca guarda o áudio. As palavras que já estão em Minhas palavras mantêm o progresso.",
   deleteMeeting: "Apagar reunião",
   deleteMeetingConfirm: "Apagar a transcrição, o resumo e tudo o que foi gerado desta reunião? Não dá para desfazer.",
   deleteForGood: "Sim, apagar de vez",
@@ -390,7 +393,8 @@ const pt: Dict = {
   practiceDesktopTitle: "Comece a prática no app Ignis para desktop",
   practiceDesktopBody: "A simulação completa de cinco minutos roda no app para desktop. A prática rápida acima funciona aqui mesmo.",
   quickTitle: "Prática rápida",
-  quickBody: "O Ignis fala em voz alta cada palavra que você precisou. Você responde e depois usa a palavra em uma frase. Cerca de dois minutos.",
+  quickBody:
+    "O Ignis fala em voz alta cada palavra que você precisou. Você responde e depois usa a palavra em uma frase. Cerca de dois minutos.",
   quickNoVoice: "Este navegador não consegue te ouvir, então você vai digitar as respostas. O Chrome e o Edge conseguem ouvir.",
   noDrillWords: "Ainda não há palavras para praticar. Elas aparecem depois das suas reuniões.",
   startPractice: "Começar prática",
@@ -421,7 +425,8 @@ const pt: Dict = {
   meetingLoadFailed: "Não foi possível carregar a reunião.",
   retry: "Tentar de novo",
   processingTitle: "Seu resumo está sendo preparado",
-  processingBody: "O Ignis ainda está processando esta reunião. O resumo e como você falou aparecem aqui quando estiverem prontos, normalmente em até um minuto.",
+  processingBody:
+    "O Ignis ainda está processando esta reunião. O resumo e como você falou aparecem aqui quando estiverem prontos, normalmente em até um minuto.",
   failedTitle: "Não foi possível processar esta reunião",
   failedBody: "A transcrição está salva. Tente processar de novo; se continuar falhando, avise a gente.",
   reprocess: "Processar de novo",
@@ -508,7 +513,8 @@ const pt: Dict = {
   endMeeting: "Encerrar reunião",
   keepOnTop: "Manter sobre as outras janelas",
   keepOnTopUnsupported: "Para manter o cartão sobre a sua chamada, abra o Ignis no Chrome ou no Edge.",
-  roomIntro: "Inicie o Ignis quando a reunião começar. Um pequeno cartão fica sobre a sua chamada e mostra a palavra que você precisa quando travar.",
+  roomIntro:
+    "Inicie o Ignis quando a reunião começar. Um pequeno cartão fica sobre a sua chamada e mostra a palavra que você precisa quando travar.",
   roomReady: "Pronto quando você estiver",
   roomLive: "Sua reunião está em andamento",
   roomOnTop: "O cartão abre em uma janela própria e fica sobre o app da chamada.",

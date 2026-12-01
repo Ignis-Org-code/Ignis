@@ -65,10 +65,7 @@ export const reports: Report[] = [
     id: "r-2711",
     at: "2026-11-27T18:34:00-03:00",
     nextTime: "Passado dos verbos regulares.",
-    wentWell: [
-      "Você explicou o bloqueio com clareza.",
-      "Boa pergunta ao cliente sobre o prazo.",
-    ],
+    wentWell: ["Você explicou o bloqueio com clareza.", "Boa pergunta ao cliente sobre o prazo."],
     corrections: [
       {
         kind: "grammar",
