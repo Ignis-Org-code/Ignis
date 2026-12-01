@@ -1,13 +1,27 @@
 import { buildApp } from "./app.js";
+import { ConfigError, loadConfig, type Config } from "./config.js";
 
-// Port and host move to the validated config in E1-5 (#12).
-const port = Number(process.env.PORT ?? 3000);
-const host = process.env.HOST ?? "127.0.0.1";
+let config: Config;
+try {
+  config = loadConfig();
+} catch (err) {
+  if (err instanceof ConfigError) {
+    console.error(err.message);
+    process.exit(1);
+  }
+  throw err;
+}
 
-const app = buildApp({ logger: true });
+const app = buildApp({
+  logger: {
+    level: config.LOG_LEVEL,
+    // Never log credentials or session cookies.
+    redact: ["req.headers.authorization", "req.headers.cookie", 'res.headers["set-cookie"]'],
+  },
+});
 
 try {
-  await app.listen({ port, host });
+  await app.listen({ port: config.PORT, host: config.HOST });
 } catch (err) {
   app.log.error(err);
   process.exit(1);

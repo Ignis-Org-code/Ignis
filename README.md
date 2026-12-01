@@ -19,10 +19,19 @@ Requisito: Node 22 ou superior.
 
 ```bash
 npm install
+cp apps/api/.env.example apps/api/.env   # Windows PowerShell: Copy-Item apps/api/.env.example apps/api/.env
+# preencha SESSION_SECRET em apps/api/.env (o próprio arquivo mostra como gerar)
 npm run dev        # API em http://localhost:3000 e web em http://localhost:5173
 ```
 
 Só um dos dois: `npm run dev:api` ou `npm run dev:web`.
+
+## Variáveis de ambiente e segredos
+
+- Todas as variáveis da API estão documentadas em `apps/api/.env.example` e são validadas na inicialização (`apps/api/src/config.ts`). Se algo estiver faltando ou inválido, a API não sobe e lista cada problema pelo nome da variável, sem mostrar valores.
+- Obrigatórias: `SESSION_SECRET` sempre; `DATABASE_URL` em produção. Sem `DATABASE_URL` em desenvolvimento, a API usa PGlite local em `apps/api/.data`.
+- Segredos (chave da Anthropic, chave de STT, segredo de sessão, string do banco) ficam **só na API**. O front não lê nenhum deles: o Vite só expõe ao navegador variáveis com prefixo `VITE_`, e nenhum segredo deve usar esse prefixo.
+- `.env` e `.env.*` estão no `.gitignore` (menos os `.env.example`). Em produção, as variáveis vêm do painel do provedor de deploy, não de arquivo.
 
 ## Comandos
 
