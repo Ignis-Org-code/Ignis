@@ -1,13 +1,30 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildApp } from "./app.js";
+import { openDb, type DbHandle } from "./db/client.js";
 
 describe("GET /health", () => {
-  const app = buildApp();
-  afterAll(() => app.close());
+  let handle: DbHandle;
+  let app: ReturnType<typeof buildApp>;
 
-  it("answers ok", async () => {
+  beforeAll(async () => {
+    handle = await openDb({});
+    app = buildApp({ db: handle.db });
+  });
+  afterAll(async () => {
+    await app.close();
+    await handle.close();
+  });
+
+  it("answers ok when the database responds", async () => {
     const res = await app.inject({ method: "GET", url: "/health" });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual({ status: "ok" });
+    expect(res.json()).toEqual({ status: "ok", db: "ok" });
+  });
+
+  it("answers 503 when the database is gone", async () => {
+    await handle.close();
+    const res = await app.inject({ method: "GET", url: "/health" });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({ status: "error", db: "unreachable" });
   });
 });

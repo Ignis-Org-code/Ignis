@@ -1,5 +1,7 @@
 import { buildApp } from "./app.js";
 import { ConfigError, loadConfig, type Config } from "./config.js";
+import { openDbFromConfig } from "./db/client.js";
+import { migrateUp } from "./db/migrate.js";
 
 let config: Config;
 try {
@@ -12,13 +14,29 @@ try {
   throw err;
 }
 
-const app = buildApp({
-  logger: {
-    level: config.LOG_LEVEL,
-    // Never log credentials or session cookies.
-    redact: ["req.headers.authorization", "req.headers.cookie", 'res.headers["set-cookie"]'],
+const handle = await openDbFromConfig(config);
+
+const app = buildApp(
+  { db: handle.db },
+  {
+    logger: {
+      level: config.LOG_LEVEL,
+      // Never log credentials or session cookies.
+      redact: ["req.headers.authorization", "req.headers.cookie", 'res.headers["set-cookie"]'],
+    },
   },
-});
+);
+
+// Local PGlite: keep the schema current on every start. Postgres/Supabase: migrations are an
+// explicit step (`npm run db:migrate`), so a deploy never changes the schema by surprise.
+if (handle.kind === "pglite") {
+  const applied = await migrateUp(handle.db);
+  app.log.info({ db: "pglite", dataDir: config.DATA_DIR, applied }, "database ready");
+} else {
+  app.log.info({ db: "postgres" }, "database ready");
+}
+
+app.addHook("onClose", () => handle.close());
 
 try {
   await app.listen({ port: config.PORT, host: config.HOST });
