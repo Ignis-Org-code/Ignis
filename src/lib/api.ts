@@ -1,6 +1,7 @@
 // Stand-in for the backend. Every function here is async and returns the same
 // shape the real endpoints should, so swapping in fetch() calls later is local to this file.
 import type { Session } from "./app-context";
+import { meetingDetails, type MeetingDetail } from "./meeting-data";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -37,4 +38,32 @@ export async function verifyCode(company: { slug: string; name: string }, email:
 
 export async function findCompaniesByEmail(_email: string): Promise<void> {
   await wait(450);
+}
+
+/**
+ * Permanently deletes one meeting: its transcript, hints, translations, summary, improvements and report (no audio is ever stored) (LGPD right to erasure).
+ * Real endpoint: DELETE /api/meetings/:id. The preview only remembers the id in the browser.
+ */
+export async function deleteMeeting(_meetingId: string): Promise<void> {
+  await wait(500);
+}
+
+/** GET /meetings/:id: transcript, hints, translations, summary and speech metrics. null when it does not exist. */
+export async function getMeeting(id: string): Promise<MeetingDetail | null> {
+  await wait(400);
+  return meetingDetails[id] ?? null;
+}
+
+/** POST /meetings/:id/reprocess: re-queues a failed summary job. The meeting goes back to "processing". */
+export async function reprocessMeeting(id: string): Promise<MeetingDetail | null> {
+  await wait(700);
+  const m = meetingDetails[id];
+  if (!m) return null;
+  m.status = "processing";
+  return { ...m };
+}
+
+/** POST /improvements/:id/train: sets marked_for_training (on) or clears it (off). */
+export async function markForTraining(_improvementId: string, _on: boolean): Promise<void> {
+  await wait(250);
 }

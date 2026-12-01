@@ -40,6 +40,7 @@
   --error-bg: #3a1a12;
   --error-fg: #ffb4a1;
   --focus-bg: #2d1c16;
+  --chart-bar: #f0441a; /* validated vs --surface (dataviz validate_palette, dark) */
   color-scheme: dark;
 }
 
@@ -55,6 +56,7 @@
   --error-bg: #fde6df;
   --error-fg: #9c2a0b;
   --focus-bg: #fdeee8;
+  --chart-bar: #c4330d; /* validated vs --surface (light) */
   color-scheme: light;
 }
 
@@ -958,5 +960,316 @@ select {
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+}
+
+/* ---------- privacy and pilot terms ---------- */
+.legal .panel p + p,
+.legal .panel ul + p,
+.legal .panel p + ul {
+  margin-top: var(--s2);
+}
+.legal .panel p {
+  max-width: 68ch;
+  line-height: 1.55;
+}
+.legal .panel ul {
+  display: grid;
+  gap: var(--s2);
+  padding-left: 1.2em;
+  list-style: disc;
+}
+.legal .panel li::marker {
+  color: var(--muted);
+}
+/* A fact still to be filled in (src/lib/legal.ts → PILOT). Loud on purpose. */
+.legal mark.gap {
+  background: var(--focus-bg);
+  color: var(--accent-ink);
+  border: 1px dashed var(--accent-ink);
+  border-radius: var(--r-sm);
+  padding: 0 4px;
+  font-weight: 600;
+}
+.legal-public > header {
+  max-width: 880px;
+  margin: 0 auto;
+  padding: var(--s4) var(--s4) 0;
+}
+.legal-back {
+  margin-top: var(--s5);
+}
+
+/* ---------- delete a meeting (LGPD) ---------- */
+.panel.danger-zone {
+  margin-top: var(--s6);
+}
+.btn.danger {
+  background: var(--error-fg);
+  border-color: var(--error-fg);
+  color: var(--bg);
+}
+.btn.danger:hover {
+  filter: brightness(1.08);
+}
+.btn.danger-outline {
+  color: var(--error-fg);
+  border-color: var(--error-fg);
+}
+.btn.danger-outline:hover {
+  background: var(--error-bg);
+}
+.confirm {
+  margin-top: var(--s4);
+  padding: var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--error-bg);
+}
+.confirm p {
+  color: var(--error-fg);
+  font-size: var(--t-sm);
+  font-weight: 600;
+}
+.confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s3);
+}
+.deleted-note {
+  margin: 0 0 var(--s4);
+}
+
+/* ---------- meeting detail (E5-4, E5-5) ---------- */
+.loading-note {
+  margin-top: var(--s3);
+}
+.status-panel.failed {
+  border-color: var(--error-fg);
+}
+.stat-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--s3);
+  margin-top: var(--s3);
+}
+.stat-tile {
+  padding: var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--surface-2);
+  display: grid;
+  gap: var(--s1);
+  align-content: start;
+}
+.stat-label {
+  font-size: var(--t-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+.stat-value {
+  font-size: var(--t-xl);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.stat-unit {
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.summary-text {
+  max-width: 68ch;
+  line-height: 1.55;
+}
+.summary-cols {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--s4);
+}
+.hint-list li,
+.translation-list li {
+  padding: var(--s2) 0;
+}
+.hint-list li + li,
+.translation-list li + li {
+  border-top: 1px solid var(--line);
+}
+.hint-list li {
+  display: grid;
+  grid-template-columns: 3rem 1fr auto;
+  gap: var(--s3);
+  align-items: baseline;
+}
+.translation-list p + p {
+  margin-top: var(--s1);
+}
+.translated {
+  color: var(--accent-ink);
+}
+.transcript {
+  margin-top: var(--s3);
+  display: grid;
+  gap: var(--s2);
+  max-height: 28rem;
+  overflow-y: auto;
+}
+.transcript li {
+  max-width: 85%;
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+.transcript li.me {
+  justify-self: end;
+  background: var(--focus-bg);
+  border: 1px solid var(--line);
+}
+.transcript .who {
+  display: block;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.transcript li.me .who {
+  color: var(--accent-ink);
+}
+.train-btn {
+  margin-top: var(--s2);
+  min-height: 30px;
+  font-size: var(--t-xs);
+}
+.train-btn.on {
+  border-color: var(--accent-ink);
+  color: var(--accent-ink);
+}
+
+/* ---------- overview insights (E6-3) ---------- */
+.count-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2) var(--s6);
+}
+.overview-grid + .panel {
+  margin-top: var(--s3);
+}
+.trends {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s5);
+}
+.chart figcaption .panel-title {
+  margin-bottom: 0;
+}
+.chart-plot {
+  position: relative;
+  margin-top: var(--s3);
+}
+.chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+.chart-grid line {
+  stroke: var(--line);
+  stroke-width: 1;
+  stroke-dasharray: 2 3;
+}
+.chart-grid text,
+.chart-x {
+  fill: var(--muted);
+  font-size: 10px;
+}
+.chart-base {
+  stroke: var(--muted);
+  stroke-width: 1;
+}
+.chart-bar path {
+  fill: var(--chart-bar);
+  transition: opacity 0.12s;
+}
+.chart-bar.dim path {
+  opacity: 0.4;
+}
+.chart-hit {
+  fill: transparent;
+}
+.chart-value {
+  fill: var(--fg);
+  font-size: 11px;
+  font-weight: 600;
+}
+.chart-tip {
+  position: absolute;
+  transform: translate(-50%, calc(-100% - 8px));
+  display: grid;
+  gap: 2px;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r-sm);
+  background: var(--fg);
+  color: var(--bg);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.chart-tip .muted {
+  color: inherit;
+  opacity: 0.7;
+}
+.chart-table {
+  margin-top: var(--s2);
+}
+.chart-table summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+.chart-table table,
+.recurring {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--t-sm);
+  margin-top: var(--s2);
+}
+.chart-table th,
+.chart-table td,
+.recurring td,
+.recurring th {
+  text-align: left;
+  padding: var(--s2) var(--s2) var(--s2) 0;
+  border-top: 1px solid var(--line);
+  vertical-align: baseline;
+}
+.recurring thead th {
+  border-top: 0;
+  font-size: var(--t-xs);
+  color: var(--muted);
+  font-weight: 600;
+}
+.recurring .num,
+.chart-table td:last-child {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.recurring .rank {
+  width: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.rec-pattern {
+  display: block;
+}
+
+@media (max-width: 760px) {
+  .trends,
+  .summary-cols {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 520px) {
+  .stat-tiles {
+    grid-template-columns: 1fr;
+  }
+  .recurring td:last-child,
+  .recurring th:last-child {
+    display: none;
   }
 }

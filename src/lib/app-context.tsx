@@ -20,6 +20,9 @@ type AppState = {
   session: Session | null;
   signIn: (s: Session) => void;
   signOut: () => void;
+  /** Meetings deleted in this browser. Preview only: the backend will simply stop returning them. */
+  deletedMeetings: string[];
+  markMeetingDeleted: (id: string) => void;
 };
 
 const Ctx = createContext<AppState | null>(null);
@@ -64,6 +67,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
     save("ignis.lang", lang);
   }, [lang]);
 
+  const [deletedMeetings, setDeleted] = useState<string[]>(() => load<string[]>("ignis.deletedMeetings", []));
+  useEffect(() => save("ignis.deletedMeetings", deletedMeetings), [deletedMeetings]);
+  const markMeetingDeleted = useCallback((id: string) => setDeleted((d) => (d.includes(id) ? d : [...d, id])), []);
+
   const toggleTheme = useCallback(() => setTheme((t) => (t === "dark" ? "light" : "dark")), []);
   const setLang = useCallback((l: Lang) => setLangState(l), []);
   const signIn = useCallback((s: Session) => {
@@ -76,8 +83,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AppState>(
-    () => ({ theme, toggleTheme, lang, setLang, t: dictionaries[lang], session, signIn, signOut }),
-    [theme, toggleTheme, lang, setLang, session, signIn, signOut],
+    () => ({ theme, toggleTheme, lang, setLang, t: dictionaries[lang], session, signIn, signOut, deletedMeetings, markMeetingDeleted }),
+    [theme, toggleTheme, lang, setLang, session, signIn, signOut, deletedMeetings, markMeetingDeleted],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

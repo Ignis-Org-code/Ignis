@@ -22,11 +22,13 @@ Open http://localhost:5173. In the preview, any company address works except `no
 | `#/words` | Every word with its four-step meter, filterable by stage. |
 | `#/reports`, `#/reports/:id` | Report list and one report: next-time focus, what went well, sentences put right. |
 | `#/practice` | How practice works, with the desktop-app notice. |
+| `#/privacy` | Privacy notice and pilot terms (EN/PT). Open signed in or out; linked from sign-in and the menu. Fill the `PILOT` values in `src/lib/legal.ts` before the pilot — gaps show as "[to confirm]". |
 | Other menu items | Placeholder page until each one is built. The Company group shows only for admins. |
 
 ## Where to plug in the backend
 
 - `src/lib/api.ts` holds the sign-in calls (`lookupCompany`, `requestCode`, `verifyCode`, `findCompaniesByEmail`). Replace the bodies with `fetch` calls; the shapes stay the same. Remove the `DEMO` values and the preview note in `SignIn.tsx` (`t.demoHint`) when the auth endpoints exist.
+- `deleteMeeting` in `src/lib/api.ts` should call `DELETE /api/meetings/:id` and erase the meeting's transcript, hints, translations, summary, improvements and report (audio is never stored, D-05) (LGPD). The preview only remembers deleted ids in `localStorage` (`ignis.deletedMeetings`); drop that list in `app-context.tsx` once the API stops returning deleted meetings.
 - `src/lib/sample-data.ts` holds the words, week and reports. Its types (`Word`, `Report`, `Correction`) are the expected API shapes.
 - The session is kept in `localStorage` (`ignis.session`) for the preview. Real auth should use an HTTP-only cookie set by the backend.
 

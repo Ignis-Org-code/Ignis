@@ -67,6 +67,13 @@ export function SignIn() {
         )}
       </section>
 
+      <p className="demo-note">
+        {t.agreeBefore}
+        <a className="link-btn" href="#/privacy">
+          {t.privacyAndTerms}
+        </a>
+        {t.agreeAfter}
+      </p>
       <p className="demo-note">{t.demoHint}</p>
       <Prefs withPrivacy />
     </div>

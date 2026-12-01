@@ -1,0 +1,283 @@
+// Meeting detail (E5-4) and speech metrics (E5-5), shown under a meeting's report.
+import { useCallback, useEffect, useState } from "react";
+import { useApp } from "../lib/app-context";
+import { getMeeting, markForTraining, reprocessMeeting } from "../lib/api";
+import type { MeetingDetail, SpeechMetrics, Summary } from "../lib/meeting-data";
+
+type Load = { state: "loading" } | { state: "error" } | { state: "missing" } | { state: "ok"; m: MeetingDetail };
+
+const clock = (ms: number) => {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};
+
+export function MeetingSections({ id }: { id: string }) {
+  const { t } = useApp();
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+
+  const fetchIt = useCallback(() => {
+    let live = true;
+    setLoad({ state: "loading" });
+    getMeeting(id)
+      .then((m) => live && setLoad(m ? { state: "ok", m } : { state: "missing" }))
+      .catch(() => live && setLoad({ state: "error" }));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+
+  useEffect(fetchIt, [fetchIt]);
+
+  if (load.state === "loading") {
+    return (
+      <p className="notice loading-note" role="status" aria-live="polite">
+        {t.loadingMeeting}
+      </p>
+    );
+  }
+  if (load.state === "error") {
+    return (
+      <div className="error-box" role="alert">
+        {t.meetingLoadFailed}{" "}
+        <button type="button" className="link-btn" onClick={fetchIt}>
+          {t.retry}
+        </button>
+      </div>
+    );
+  }
+  if (load.state === "missing") return null;
+
+  const m = load.m;
+  return (
+    <>
+      {m.status === "processing" && <StatusPanel kind="processing" />}
+      {m.status === "failed" && (
+        <StatusPanel
+          kind="failed"
+          onRetry={async () => {
+            const next = await reprocessMeeting(m.id);
+            if (next) setLoad({ state: "ok", m: next });
+          }}
+        />
+      )}
+      {m.status === "ready" && m.metrics && <Metrics x={m.metrics} durationMin={m.durationMin} />}
+      {m.status === "ready" && m.summary && <SummaryPanel s={m.summary} />}
+      <Hints m={m} />
+      <Translations m={m} />
+      <Transcript m={m} />
+    </>
+  );
+}
+
+function StatusPanel({ kind, onRetry }: { kind: "processing" | "failed"; onRetry?: () => Promise<void> }) {
+  const { t } = useApp();
+  const [busy, setBusy] = useState(false);
+  const failed = kind === "failed";
+  return (
+    <section className={`panel status-panel ${failed ? "failed" : ""}`} role={failed ? "alert" : "status"}>
+      <h2 className="panel-title">{failed ? t.failedTitle : t.processingTitle}</h2>
+      <p className="muted small">{failed ? t.failedBody : t.processingBody}</p>
+      {failed && onRetry && (
+        <button
+          type="button"
+          className="btn small-btn"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await onRetry();
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {busy ? t.reprocessing : t.reprocess}
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Metrics({ x, durationMin }: { x: SpeechMetrics; durationMin: number }) {
+  const { t } = useApp();
+  const [lo, hi] = x.wpmRange;
+  const paceNote = x.wpm < lo ? t.paceSlow : x.wpm > hi ? t.paceFast : t.paceOk;
+  return (
+    <section className="panel" aria-labelledby="speech-h">
+      <h2 id="speech-h" className="panel-title">
+        {t.speechTitle}
+      </h2>
+      <p className="muted small">{t.minutesSpokenIn(x.minutesSpoken, durationMin)}</p>
+      <div className="stat-tiles">
+        <div className="stat-tile">
+          <p className="stat-label">{t.pace}</p>
+          <p className="stat-value">
+            {x.wpm} <span className="stat-unit">{t.wpmUnit}</span>
+          </p>
+          <p className="small muted">
+            {t.paceRange(lo, hi)} {paceNote}
+          </p>
+        </div>
+        <div className="stat-tile">
+          <p className="stat-label">{t.fillersTitle}</p>
+          <p className="stat-value">{x.fillers.count}</p>
+          {x.fillers.examples.length > 0 && <p className="small muted">{t.fillersExamples(x.fillers.examples.map((e) => `“${e}”`).join(", "))}</p>}
+        </div>
+        <div className="stat-tile">
+          <p className="stat-label">{t.stuckTitle}</p>
+          <p className="stat-value">{x.hints.auto + x.hints.manual}</p>
+          <p className="small muted">{t.hintsBreakdown(x.hints.auto, x.hints.manual)}</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function SummaryPanel({ s }: { s: Summary }) {
+  const { t } = useApp();
+  const list = (title: string, items: string[]) => (
+    <>
+      <h3 className="sub-title">{title}</h3>
+      {items.length ? (
+        <ul className="plain">
+          {items.map((i) => (
+            <li key={i}>{i}</li>
+          ))}
+        </ul>
+      ) : (
+        <p className="small muted">{t.noneRecorded}</p>
+      )}
+    </>
+  );
+  return (
+    <section className="panel" aria-labelledby="sum-h">
+      <h2 id="sum-h" className="panel-title">
+        {t.summaryTitle}
+      </h2>
+      <p className="summary-text">{s.executive}</p>
+      <div className="summary-cols">
+        <div>{list(t.topics, s.topics)}</div>
+        <div>{list(t.decisions, s.decisions)}</div>
+        <div>{list(t.nextSteps, s.nextSteps)}</div>
+      </div>
+    </section>
+  );
+}
+
+function Hints({ m }: { m: MeetingDetail }) {
+  const { t } = useApp();
+  return (
+    <section className="panel" aria-labelledby="hints-h">
+      <h2 id="hints-h" className="panel-title">
+        {t.hintsTitle}
+      </h2>
+      {m.hints.length === 0 ? (
+        <p className="small muted">{t.noHints}</p>
+      ) : (
+        <ul className="hint-list">
+          {m.hints.map((h) => (
+            <li key={h.atMs}>
+              <span className="time muted small">{clock(h.atMs)}</span>
+              <span>
+                <b>{h.suggestion}</b> <span className="muted">{h.gloss}</span>
+              </span>
+              <span className="small muted">
+                {h.trigger === "auto" ? t.hintAuto : t.hintManual} · {h.accepted ? t.hintUsed : t.hintNotUsed}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Translations({ m }: { m: MeetingDetail }) {
+  const { t } = useApp();
+  return (
+    <section className="panel" aria-labelledby="tr-h">
+      <h2 id="tr-h" className="panel-title">
+        {t.translationsTitle}
+      </h2>
+      {m.translations.length === 0 ? (
+        <p className="small muted">{t.noTranslations}</p>
+      ) : (
+        <ul className="translation-list">
+          {m.translations.map((x) => (
+            <li key={x.id}>
+              <p className="small muted">
+                {clock(x.atMs)} · {x.direction === "othersToNative" ? t.dirOthersToNative : t.dirMeToMeeting}
+              </p>
+              <p className="said-plain">{x.sourceText}</p>
+              <p className="translated">{x.translatedText}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function Transcript({ m }: { m: MeetingDetail }) {
+  const { t } = useApp();
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="panel" aria-labelledby="tx-h">
+      <div className="row-between">
+        <h2 id="tx-h" className="panel-title">
+          {t.transcriptTitle}
+        </h2>
+        <button type="button" className="link-btn small" aria-expanded={open} aria-controls="tx-body" onClick={() => setOpen((o) => !o)}>
+          {open ? t.hideTranscript : t.showTranscript(m.transcript.length)}
+        </button>
+      </div>
+      {open && (
+        <ol id="tx-body" className="transcript">
+          {m.transcript.map((s) => (
+            <li key={s.id} className={s.speaker}>
+              <span className="who small">
+                {s.speaker === "me" ? t.speakerMe : t.speakerOthers} <span className="muted">{clock(s.startMs)}</span>
+              </span>
+              <p>{s.text}</p>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+/** "Train this" toggle on one correction (E5-4 → E6-4). Remembered in the browser until the API exists. */
+export function TrainToggle({ improvementId }: { improvementId: string }) {
+  const { t } = useApp();
+  const key = "ignis.training";
+  const read = (): string[] => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
+    } catch {
+      return [];
+    }
+  };
+  const [on, setOn] = useState(() => read().includes(improvementId));
+  const [busy, setBusy] = useState(false);
+
+  async function toggle() {
+    const next = !on;
+    setBusy(true);
+    await markForTraining(improvementId, next);
+    try {
+      const ids = read().filter((x) => x !== improvementId);
+      localStorage.setItem(key, JSON.stringify(next ? [...ids, improvementId] : ids));
+    } catch {
+      /* storage unavailable: keep the on-screen state only */
+    }
+    setOn(next);
+    setBusy(false);
+  }
+
+  return (
+    <button type="button" className={`btn train-btn ${on ? "on" : ""}`} aria-pressed={on} disabled={busy} onClick={toggle}>
+      {on ? `✓ ${t.inTraining}` : t.trainThis}
+    </button>
+  );
+}

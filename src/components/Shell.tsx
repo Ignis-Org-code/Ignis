@@ -125,6 +125,9 @@ export function Shell({ current, children }: { current: string; children: ReactN
               {session.company}.ignistalks.com
             </p>
           )}
+          <a className="link-btn" href={href("privacy")} aria-current={current === "privacy" ? "page" : undefined}>
+            {t.privacy}
+          </a>
           <button type="button" className="link-btn" onClick={signOut}>
             {t.signOut}
           </button>

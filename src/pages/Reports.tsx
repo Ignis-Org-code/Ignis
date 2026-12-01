@@ -1,20 +1,36 @@
+import { useEffect, useRef, useState } from "react";
 import { useApp, useLocaleDate } from "../lib/app-context";
-import { href } from "../lib/router";
+import { deleteMeeting } from "../lib/api";
+import { go, href } from "../lib/router";
 import { reports, wordById } from "../lib/sample-data";
 import { Icon, PageHead } from "../components/bits";
+import { MeetingSections, TrainToggle } from "./Meeting";
+
+// Set just before navigating back to the list, so the list can confirm the deletion once.
+let justDeleted = false;
 
 export function Reports() {
-  const { t } = useApp();
+  const { t, deletedMeetings } = useApp();
   const fmt = useLocaleDate();
+  const visible = reports.filter((r) => !deletedMeetings.includes(r.id));
+  const [deletedNote] = useState(() => justDeleted);
+  useEffect(() => {
+    justDeleted = false;
+  }, []);
 
   return (
     <>
       <PageHead title={t.navReports} intro={t.reportsIntro} />
-      {reports.length === 0 ? (
+      {deletedNote && (
+        <p className="notice deleted-note" role="status">
+          {t.meetingDeleted}
+        </p>
+      )}
+      {visible.length === 0 ? (
         <p className="empty">{t.noReportsYet}</p>
       ) : (
         <ul className="report-list">
-          {reports.map((r) => (
+          {visible.map((r) => (
             <li key={r.id}>
               <a className="report-row" href={href(`reports/${r.id}`)}>
                 <span>
@@ -34,9 +50,9 @@ export function Reports() {
 }
 
 export function ReportDetail({ id }: { id: string }) {
-  const { t, lang } = useApp();
+  const { t, lang, deletedMeetings } = useApp();
   const fmt = useLocaleDate();
-  const r = reports.find((x) => x.id === id);
+  const r = deletedMeetings.includes(id) ? undefined : reports.find((x) => x.id === id);
 
   const back = (
     <a className="back-link" href={href("reports")}>
@@ -85,6 +101,7 @@ export function ReportDetail({ id }: { id: string }) {
           <h2 id="fix-h" className="panel-title">
             {t.putRight}
           </h2>
+          <p className="muted small">{t.trainNote}</p>
           <ol className="corrections">
             {r.corrections.map((c) => (
               <li key={c.said}>
@@ -100,6 +117,7 @@ export function ReportDetail({ id }: { id: string }) {
                   {c.better}
                 </p>
                 <p className="explain">{c.explanation}</p>
+                <TrainToggle improvementId={`${r.id}:${c.said}`} />
               </li>
             ))}
           </ol>
@@ -121,6 +139,73 @@ export function ReportDetail({ id }: { id: string }) {
           })}
         </ul>
       </section>
+
+      <MeetingSections id={r.id} />
+
+      <DeleteMeeting id={r.id} />
     </>
+  );
+}
+
+/** LGPD erasure for one meeting: explain what goes, ask once more, then delete. */
+function DeleteMeeting({ id }: { id: string }) {
+  const { t, markMeetingDeleted } = useApp();
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const cancelRef = useRef<HTMLButtonElement>(null);
+  const openRef = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+
+  // Focus the safe choice when asking; return focus to the trigger when the question closes.
+  useEffect(() => {
+    if (confirming) cancelRef.current?.focus();
+    else if (wasConfirming.current) openRef.current?.focus();
+    wasConfirming.current = confirming;
+  }, [confirming]);
+
+  async function confirm() {
+    setBusy(true);
+    setFailed(false);
+    try {
+      await deleteMeeting(id);
+      markMeetingDeleted(id);
+      justDeleted = true;
+      go("reports");
+    } catch {
+      setFailed(true);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <section className="panel danger-zone" aria-labelledby="del-h">
+      <h2 id="del-h" className="panel-title">
+        {t.deleteMeetingTitle}
+      </h2>
+      <p className="muted small">{t.deleteMeetingBody}</p>
+      {confirming ? (
+        <div className="confirm" role="group" aria-labelledby="del-q">
+          <p id="del-q">{t.deleteMeetingConfirm}</p>
+          <div className="confirm-actions">
+            <button type="button" className="btn danger" onClick={confirm} disabled={busy}>
+              {busy ? t.deleting : t.deleteForGood}
+            </button>
+            <button ref={cancelRef} type="button" className="btn" onClick={() => setConfirming(false)} disabled={busy}>
+              {t.cancel}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button ref={openRef} type="button" className="btn small-btn danger-outline" onClick={() => setConfirming(true)}>
+          {t.deleteMeeting}
+        </button>
+      )}
+      {failed && (
+        <p className="error-box" role="alert">
+          {t.deleteFailed}
+        </p>
+      )}
+    </section>
   );
 }

@@ -7,6 +7,7 @@ import { Overview } from "./pages/Overview";
 import { Words } from "./pages/Words";
 import { ReportDetail, Reports } from "./pages/Reports";
 import { Placeholder, Practice } from "./pages/Practice";
+import { Privacy, PublicPrivacy } from "./pages/Privacy";
 
 export function App() {
   const { session, t } = useApp();
@@ -20,7 +21,7 @@ export function App() {
   }, [session, page]);
 
   if (!session) {
-    if (page === "privacy") return <Shellless title={t.privacy} />;
+    if (page === "privacy") return <PublicPrivacy />;
     return <SignIn />;
   }
 
@@ -38,6 +39,9 @@ export function App() {
     case "practice":
       content = <Practice />;
       break;
+    case "privacy":
+      content = <Privacy />;
+      break;
     default: {
       const item = nav.flatMap((g) => g.items).find((i) => i.path === page);
       content = item ? <Placeholder title={item.label} /> : <Placeholder title={t.notFound} />;
@@ -47,17 +51,3 @@ export function App() {
   return <Shell current={page}>{content}</Shell>;
 }
 
-function Shellless({ title }: { title: string }) {
-  const { t } = useApp();
-  return (
-    <div className="auth">
-      <section className="auth-card">
-        <h1>{title}</h1>
-        <p className="muted">{t.comingSoonBody}</p>
-        <a className="link-btn" href="#/sign-in">
-          {t.backToSignIn}
-        </a>
-      </section>
-    </div>
-  );
-}
