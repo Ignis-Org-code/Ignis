@@ -4,11 +4,15 @@ import { openDb, type DbHandle } from "./db/client.js";
 
 describe("GET /health", () => {
   let handle: DbHandle;
-  let app: ReturnType<typeof buildApp>;
+  let app: Awaited<ReturnType<typeof buildApp>>;
 
   beforeAll(async () => {
     handle = await openDb({});
-    app = buildApp({ db: handle.db });
+    app = await buildApp({
+      db: handle.db,
+      webOrigin: "http://localhost:5173",
+      auth: { sessionSecret: "x".repeat(32), secureCookies: false },
+    });
   });
   afterAll(async () => {
     await app.close();

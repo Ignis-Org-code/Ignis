@@ -16,8 +16,12 @@ try {
 
 const handle = await openDbFromConfig(config);
 
-const app = buildApp(
-  { db: handle.db },
+const app = await buildApp(
+  {
+    db: handle.db,
+    webOrigin: config.WEB_ORIGIN,
+    auth: { sessionSecret: config.SESSION_SECRET, secureCookies: config.NODE_ENV === "production" },
+  },
   {
     logger: {
       level: config.LOG_LEVEL,

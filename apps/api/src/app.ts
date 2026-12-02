@@ -1,8 +1,11 @@
 import Fastify, { type FastifyServerOptions } from "fastify";
 import { sql } from "drizzle-orm";
+import cookie from "@fastify/cookie";
+import cors from "@fastify/cors";
 import type { Db } from "./db/client.js";
+import { registerAuth, type AuthConfig } from "./auth/routes.js";
 
-export type AppDeps = { db: Db };
+export type AppDeps = { db: Db; webOrigin: string; auth: AuthConfig };
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -14,9 +17,12 @@ declare module "fastify" {
  * Builds the API without starting it, so tests can call routes with `app.inject()`.
  * Routes are registered here as each issue lands (auth, meetings, insights…).
  */
-export function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
+export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
   const app = Fastify(opts);
   app.decorate("db", deps.db);
+  await app.register(cors, { origin: deps.webOrigin, credentials: true });
+  await app.register(cookie);
+  registerAuth(app, deps.auth);
 
   app.get("/health", async (_req, reply) => {
     try {
