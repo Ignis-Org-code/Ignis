@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import type { Db } from "./db/client.js";
+import { registerMeetings } from "./meetings/routes.js";
 import { registerAuth, type AuthConfig } from "./auth/routes.js";
 
 export type AppDeps = { db: Db; webOrigin: string; auth: AuthConfig };
@@ -23,6 +24,7 @@ export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
   await app.register(cors, { origin: deps.webOrigin, credentials: true });
   await app.register(cookie);
   registerAuth(app, deps.auth);
+  registerMeetings(app);
 
   app.get("/health", async (_req, reply) => {
     try {
