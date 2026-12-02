@@ -1,15 +1,29 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { useApp } from "../lib/app-context";
 import type { Stage } from "../lib/sample-data";
 
-/** The four-bar flame mark from the deck. */
+/** The five-bar flame mark: slanted bars in a rounded flame silhouette, red-orange to orange. */
 export function Mark({ size = 22 }: { size?: number }) {
+  const id = useId().replace(/:/g, "");
   return (
-    <svg className="mark" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <rect x="3" y="14" width="5" height="15" rx="2.5" />
-      <rect x="10" y="4" width="5" height="25" rx="2.5" />
-      <rect x="17" y="9" width="5" height="20" rx="2.5" />
-      <rect x="24" y="17" width="5" height="12" rx="2.5" />
+    <svg className="mark" width={(size * 56) / 66} height={size} viewBox="0 0 56 66" aria-hidden="true">
+      <defs>
+        <linearGradient id={`${id}g`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#c8380f" />
+          <stop offset="0.55" stopColor="#ff5a26" />
+          <stop offset="1" stopColor="#fd7a3a" />
+        </linearGradient>
+        <clipPath id={`${id}c`}>
+          <circle cx="27.5" cy="36" r="28" />
+        </clipPath>
+      </defs>
+      <g fill={`url(#${id}g)`} clipPath={`url(#${id}c)`}>
+        <path d="M2 34 L10 28 V66 H2 Z" />
+        <path d="M13 20 L21 12 V66 H13 Z" />
+        <path d="M24 10 L32 2 V66 H24 Z" />
+        <path d="M35 24 L43 16 V66 H35 Z" />
+        <path d="M46 34 L53 28 V66 H46 Z" />
+      </g>
     </svg>
   );
 }

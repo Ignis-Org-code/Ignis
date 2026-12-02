@@ -150,7 +150,6 @@ select {
 
 /* ---------- brand ---------- */
 .mark {
-  fill: var(--orange);
   flex: none;
 }
 .wordmark {
@@ -360,7 +359,7 @@ select {
   font-size: 1.5rem;
 }
 .auth-brand .mark {
-  width: 28px;
+  width: 24px;
   height: 28px;
 }
 .auth-card {
