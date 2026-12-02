@@ -57,6 +57,16 @@ E-mail + senha, sessão em cookie `HttpOnly` assinado (7 dias). Senha com hash s
 | `POST /auth/logout` | limpa o cookie                                                  |
 | `GET /auth/me`      | usuário atual; 401 sem sessão                                   |
 
+### Reuniões (todas exigem sessão; reunião de outro usuário responde 404)
+
+| Rota                     | O que faz                                                                                |
+| ------------------------ | ---------------------------------------------------------------------------------------- |
+| `POST /meetings`         | `{ consent: true, title?, meetingLang? }` → 201, status `live`. Sem `consent: true`, 400 |
+| `GET /meetings`          | lista do usuário, mais recente primeiro (com `hintCount`)                                |
+| `GET /meetings/:id`      | detalhe: segmentos, hints, traduções, resumo e melhorias                                 |
+| `POST /meetings/:id/end` | `live` → `processing`, grava duração; 409 se já encerrada                                |
+| `DELETE /meetings/:id`   | apaga a reunião e tudo que depende dela (LGPD); 204                                      |
+
 Rotas protegidas usam `preHandler: app.requireAuth`. Usuário de exemplo (só dev, após `db:seed`): `ana.souza@acme.com` / `ignis-demo-123`. Login com Google ainda não implementado.
 
 ## Variáveis de ambiente e segredos
