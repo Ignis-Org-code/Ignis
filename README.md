@@ -46,6 +46,19 @@ Com PGlite, pare o `npm run dev` antes desses comandos: só um processo por vez 
 
 **Mudando o schema:** edite `schema.ts`, rode `db:generate`, revise o SQL gerado e escreva o `NNNN_nome.down.sql` correspondente (o teste `db.test.ts` falha se faltar). O CI aplica, desfaz e reaplica todas as migrações num banco limpo.
 
+## Autenticação
+
+E-mail + senha, sessão em cookie `HttpOnly` assinado (7 dias). Senha com hash scrypt. Cada cadastro cria o próprio workspace; o e-mail é único no produto.
+
+| Rota                | O que faz                                                       |
+| ------------------- | --------------------------------------------------------------- |
+| `POST /auth/signup` | `{ email, password (min. 8), name? }` → 201 e cookie de sessão  |
+| `POST /auth/login`  | `{ email, password }` → 200 e cookie; 401 `invalid_credentials` |
+| `POST /auth/logout` | limpa o cookie                                                  |
+| `GET /auth/me`      | usuário atual; 401 sem sessão                                   |
+
+Rotas protegidas usam `preHandler: app.requireAuth`. Usuário de exemplo (só dev, após `db:seed`): `ana.souza@acme.com` / `ignis-demo-123`. Login com Google ainda não implementado.
+
 ## Variáveis de ambiente e segredos
 
 - Todas as variáveis da API estão documentadas em `apps/api/.env.example` e são validadas na inicialização (`apps/api/src/config.ts`). Se algo estiver faltando ou inválido, a API não sobe e lista cada problema pelo nome da variável, sem mostrar valores.

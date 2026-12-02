@@ -1,5 +1,5 @@
-// Database schema (MVP section 9), adapted to the sign-in model the web app uses:
-// company address + work email + one-time code, so there is a companies table and no password_hash.
+// Database schema (MVP section 9). Sign-in is email + password (or Google), email unique across the
+// product; each signup gets its own workspace, hence the companies table.
 // Every table carries user_id directly or through its meeting.
 //
 // Changing this file: run `npm run db:generate -w @ignis/api -- --name <what_changed>`
@@ -47,15 +47,19 @@ export const users = pgTable(
     companyId: uuid("company_id")
       .notNull()
       .references(() => companies.id, { onDelete: "cascade" }),
-    /** Stored lowercased. */
+    /** Stored lowercased. Unique across the whole product: sign-in is by email + password. */
     email: text("email").notNull(),
     name: text("name"),
+    /** scrypt hash (see auth/password.ts). Null for accounts that only use Google. */
+    passwordHash: text("password_hash"),
+    /** Google account id ("sub" claim), set by Google sign-in. */
+    googleSub: text("google_sub").unique(),
     isAdmin: boolean("is_admin").notNull().default(false),
     nativeLang: lang("native_lang").notNull().default("pt"),
     targetLang: lang("target_lang").notNull().default("en"),
     createdAt: createdAt(),
   },
-  (t) => [uniqueIndex("users_company_email_uq").on(t.companyId, t.email), check("users_email_lower", sql`${t.email} = lower(${t.email})`)],
+  (t) => [uniqueIndex("users_email_uq").on(t.email), check("users_email_lower", sql`${t.email} = lower(${t.email})`)],
 );
 
 // ---------- meetings ----------

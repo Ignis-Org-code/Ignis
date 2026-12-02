@@ -1,12 +1,14 @@
 import { eq } from "drizzle-orm";
 import type { Db } from "./client.js";
+import { hashPassword } from "../auth/password.js";
 import * as t from "./schema.js";
 
 // Sample data that mirrors the web app's preview (apps/web/src/lib/sample-data.ts and meeting-data.ts),
 // so the screens show the same content once they read from the API.
 // Idempotent: does nothing if the sample company already exists.
 
-export const SAMPLE = { companySlug: "acme", email: "ana.souza@acme.com" } as const;
+/** Development-only credentials for the sample user. Never seeded in production. */
+export const SAMPLE = { companySlug: "acme", email: "ana.souza@acme.com", password: "ignis-demo-123" } as const;
 
 type SampleMeeting = {
   startedAt: string;
@@ -169,7 +171,13 @@ export async function seedSampleData(db: Db): Promise<boolean> {
     const [company] = await tx.insert(t.companies).values({ slug: SAMPLE.companySlug, name: "Acme" }).returning();
     const [user] = await tx
       .insert(t.users)
-      .values({ companyId: company!.id, email: SAMPLE.email, name: "Ana Souza", isAdmin: true })
+      .values({
+        companyId: company!.id,
+        email: SAMPLE.email,
+        name: "Ana Souza",
+        isAdmin: true,
+        passwordHash: await hashPassword(SAMPLE.password),
+      })
       .returning();
     const userId = user!.id;
 
