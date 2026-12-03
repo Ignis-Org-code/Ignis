@@ -1,0 +1,15 @@
+# Build context is the repository root; send only what apps/api/Dockerfile copies.
+**/node_modules
+**/dist
+**/coverage
+**/.data
+**/.env
+**/.env.*
+**/*.tsbuildinfo
+.git
+.github
+MVP_assistente_reunioes.md
+
+# The web app is not part of the API image; its package.json is still needed for npm ci.
+apps/web/*
+!apps/web/package.json

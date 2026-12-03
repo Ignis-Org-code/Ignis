@@ -24,3 +24,35 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  api-image:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: ignis
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 5s --health-retries 15
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/ignis
+      SESSION_SECRET: ci-only-secret-0123456789abcdef0123456789abcdef
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build image
+        run: docker build -f apps/api/Dockerfile -t ignis-api .
+      - name: Migrate (same command as the deploy's pre-deploy step)
+        run: |
+          docker run --rm --network host -e DATABASE_URL -e SESSION_SECRET ignis-api node dist/db/cli.js up
+          docker run --rm --network host -e DATABASE_URL -e SESSION_SECRET ignis-api node dist/db/cli.js status
+      - name: Start API and check /health
+        run: |
+          docker run -d --name api --network host -e DATABASE_URL -e SESSION_SECRET ignis-api
+          for i in $(seq 1 30); do
+            body=$(curl -fsS http://localhost:3000/health || true)
+            if [ "$body" = '{"status":"ok","db":"ok"}' ]; then echo "$body"; exit 0; fi
+            sleep 1
+          done
+          echo "API did not become healthy"; docker logs api; exit 1
