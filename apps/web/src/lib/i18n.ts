@@ -76,6 +76,12 @@ const en = {
   demoHint: 'Preview: any company works except one named "nope". The code is 481920.',
   // overview
   hello: (name: string) => `Hello, ${name}`,
+  helloNoName: "Hello",
+  overviewEmptyTitle: "Nothing here yet",
+  overviewEmptyBody:
+    "After your first meeting with Ignis, this page shows how your words are moving, the words you needed and the mistakes that keep coming up.",
+  noMovesThisWeek: "No words moved this week yet.",
+  nothingYet: "Nothing yet.",
   thisWeek: "This week",
   meetingsWithIgnis: "meetings with Ignis",
   howWordsMoved: "How your words moved",
@@ -98,6 +104,7 @@ const en = {
   showMore: "Show more",
   showLess: "Show less",
   noWordsInStage: "No words at this stage yet. They show up here after your next meetings.",
+  noWordsYet: "No words yet. The words you needed in your meetings show up here.",
   stageOf: (n: number) => `Stage ${n} of 4`,
   // reports
   reportsIntro: "After a meeting where you spoke a few sentences, a private report appears here.",
@@ -341,6 +348,12 @@ const pt: Dict = {
   backToSignIn: "Voltar para entrar",
   demoHint: 'Prévia: qualquer empresa funciona, menos uma chamada "nope". O código é 481920.',
   hello: (name) => `Olá, ${name}`,
+  helloNoName: "Olá",
+  overviewEmptyTitle: "Ainda não há nada aqui",
+  overviewEmptyBody:
+    "Depois da sua primeira reunião com o Ignis, esta página mostra como suas palavras estão evoluindo, as palavras de que você precisou e os erros que mais se repetem.",
+  noMovesThisWeek: "Nenhuma palavra avançou nesta semana ainda.",
+  nothingYet: "Nada ainda.",
   thisWeek: "Esta semana",
   meetingsWithIgnis: "reuniões com o Ignis",
   howWordsMoved: "Como suas palavras avançaram",
@@ -362,6 +375,7 @@ const pt: Dict = {
   showMore: "Mostrar mais",
   showLess: "Mostrar menos",
   noWordsInStage: "Nenhuma palavra nesta etapa ainda. Elas aparecem aqui depois das próximas reuniões.",
+  noWordsYet: "Nenhuma palavra ainda. As palavras de que você precisou nas reuniões aparecem aqui.",
   stageOf: (n) => `Etapa ${n} de 4`,
   reportsIntro: "Depois de uma reunião em que você falou algumas frases, um relatório privado aparece aqui.",
   toPutRight: (n) => (n === 0 ? "Nenhuma correção" : `${n} para corrigir`),

@@ -14,6 +14,8 @@ npm run dev:web
 
 Open http://localhost:5173. In the preview, any company address works except `nope`, and the one-time code is `481920`.
 
+A new account sees empty states on Overview, My words and Practice. To see those pages with example data (for screenshots or a walkthrough), run `npm run dev:sample` instead.
+
 ## What's here
 
 | Route                        | Screen                                                                                                                                                                                         |
@@ -33,6 +35,18 @@ Open http://localhost:5173. In the preview, any company address works except `no
 - `deleteMeeting` in `src/lib/api.ts` should call `DELETE /api/meetings/:id` and erase the meeting's transcript, hints, translations, summary, improvements and report (audio is never stored, D-05) (LGPD). The preview only remembers deleted ids in `localStorage` (`ignis.deletedMeetings`); drop that list in `app-context.tsx` once the API stops returning deleted meetings.
 - `src/lib/sample-data.ts` holds the words, week and reports. Its types (`Word`, `Report`, `Correction`) are the expected API shapes.
 - The session is kept in `localStorage` (`ignis.session`) for the preview. Real auth should use an HTTP-only cookie set by the backend.
+
+## What is still sample data (#69)
+
+| Mock                                                                                 | Used by                                                     | Plan                                                                                                                                                                                            |
+| ------------------------------------------------------------------------------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sample-data.ts` words and week, `meeting-data.ts` weekly stats and recurring errors | Overview, My words, Practice, through `src/lib/insights.ts` | Shown only with `npm run dev:sample`; a real account gets empty states. Swap the bodies in `insights.ts` for `GET /insights/overview`, `/insights/recurring` and the words endpoints (#35–#39). |
+| `sample-data.ts` reports, `meeting-data.ts` details                                  | Reports, report detail, meeting sections                    | Replaced by `GET /meetings` and `GET /meetings/:id` on `feat/live-transcription-hints`. Not touched here to avoid conflicts.                                                                    |
+| `cost-data.ts`                                                                       | Costs (`getCosts` in `api.ts`)                              | `GET /admin/costs` (#42, with #58 logging the calls).                                                                                                                                           |
+| `DEMO` in `api.ts` and the preview note in `SignIn.tsx`                              | Sign-in                                                     | Real auth, already on `feat/live-transcription-hints`.                                                                                                                                          |
+| `deletedMeetings` in `localStorage`                                                  | Reports, `app-context.tsx`                                  | Remove once the list comes from the API: the API becomes the source of truth.                                                                                                                   |
+| `Placeholder`                                                                        | Menu items not built yet                                    | Stays until each page exists.                                                                                                                                                                   |
+| Example data in general                                                              |                                                             | Kept only for tests, `dev:sample` and the demo mode (#41), which turns on the same flag.                                                                                                        |
 
 ## Structure
 
