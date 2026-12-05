@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useApp } from "../lib/app-context";
-import { words, type Stage } from "../lib/sample-data";
+import { type Stage } from "../lib/sample-data";
+import { getWords } from "../lib/insights";
 import { PageHead, StageMeter, stageName } from "../components/bits";
 
 const PAGE = 6;
@@ -9,16 +10,31 @@ export function Words() {
   const { t } = useApp();
   const [filter, setFilter] = useState<Stage | "all">("all");
   const [expanded, setExpanded] = useState(false);
+  const words = useMemo(getWords, []);
 
-  const list = useMemo(() => (filter === "all" ? words : words.filter((w) => w.stage === filter)), [filter]);
+  const list = useMemo(() => (filter === "all" ? words : words.filter((w) => w.stage === filter)), [filter, words]);
   const shown = expanded ? list : list.slice(0, PAGE);
   const filters: (Stage | "all")[] = ["all", 1, 2, 3, 4];
 
+  const head = (
+    <PageHead title={t.navWords} intro={t.wordsIntro}>
+      <p className="muted small">{t.onlyYou}</p>
+    </PageHead>
+  );
+
+  // New account: no stage filters over an empty list, just say where words come from.
+  if (words.length === 0) {
+    return (
+      <>
+        {head}
+        <p className="empty">{t.noWordsYet}</p>
+      </>
+    );
+  }
+
   return (
     <>
-      <PageHead title={t.navWords} intro={t.wordsIntro}>
-        <p className="muted small">{t.onlyYou}</p>
-      </PageHead>
+      {head}
 
       <div className="filters" role="group" aria-label={t.navWords}>
         {filters.map((f) => (
