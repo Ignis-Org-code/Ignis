@@ -48,6 +48,10 @@ export function loadPrompt(name: string, vars: Record<string, string> = {}): str
   return text.replace(/\{\{(\w+)\}\}/g, (_, k: string) => vars[k] ?? "");
 }
 
+/** Every prompt the services use. Loaded at boot so a missing file stops the server, not the first hint. */
+export const PROMPT_NAMES = ["hint.v1", "summary.v1", "improvements.v1"];
+export const preloadPrompts = () => PROMPT_NAMES.forEach((n) => loadPrompt(n));
+
 export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; smartModel: string }): Llm {
   const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 2, timeout: 60_000 });
 

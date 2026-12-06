@@ -1,7 +1,7 @@
 import { buildApp } from "./app.js";
 import { ConfigError, loadConfig, type Config } from "./config.js";
 import { openDbFromConfig } from "./db/client.js";
-import { createAnthropicLlm } from "./llm/client.js";
+import { createAnthropicLlm, preloadPrompts } from "./llm/client.js";
 import { createElevenLabsStt } from "./stt/elevenlabs.js";
 import { createFakeStt } from "./stt/fake.js";
 import { migrateUp } from "./db/migrate.js";
@@ -16,6 +16,8 @@ try {
   }
   throw err;
 }
+
+preloadPrompts();
 
 const handle = await openDbFromConfig(config);
 
