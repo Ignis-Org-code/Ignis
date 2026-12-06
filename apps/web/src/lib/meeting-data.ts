@@ -16,8 +16,21 @@ export type SpeechMetrics = {
 };
 /** live → processing → ready | failed */
 export type MeetingStatus = "processing" | "ready" | "failed";
+export type ImprovementItem = {
+  id: string;
+  dimension: "grammar" | "fillers" | "hesitations" | "vocabulary" | "pace" | "strength";
+  category: string | null;
+  whatYouSaid: string;
+  betterVersion: string | null;
+  explanation: string;
+  priority: number;
+  markedForTraining: boolean;
+};
 export type MeetingDetail = {
   id: string; // same id as the report
+  /** ISO date-time the meeting started (real meetings only). */
+  startedAt?: string;
+  improvements?: ImprovementItem[];
   status: MeetingStatus;
   durationMin: number;
   transcript: Segment[];

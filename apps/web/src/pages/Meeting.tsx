@@ -1,53 +1,51 @@
 // Meeting detail (E5-4) and speech metrics (E5-5), shown under a meeting's report.
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../lib/app-context";
 import { getMeeting, markForTraining, reprocessMeeting } from "../lib/api";
 import type { MeetingDetail, SpeechMetrics, Summary } from "../lib/meeting-data";
-
-type Load = { state: "loading" } | { state: "error" } | { state: "missing" } | { state: "ok"; m: MeetingDetail };
 
 const clock = (ms: number) => {
   const s = Math.floor(ms / 1000);
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
-export function MeetingSections({ id }: { id: string }) {
-  const { t } = useApp();
-  const [load, setLoad] = useState<Load>({ state: "loading" });
+type Load = { state: "loading" } | { state: "error" } | { state: "missing" } | { state: "ok"; m: MeetingDetail };
 
-  const fetchIt = useCallback(() => {
+/** Loads one meeting and keeps it fresh while the summary is still being made. */
+export function useMeeting(id: string) {
+  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
     let live = true;
-    setLoad({ state: "loading" });
     getMeeting(id)
       .then((m) => live && setLoad(m ? { state: "ok", m } : { state: "missing" }))
-      .catch(() => live && setLoad({ state: "error" }));
+      .catch(() => live && setLoad((cur) => (cur.state === "ok" ? cur : { state: "error" })));
     return () => {
       live = false;
     };
-  }, [id]);
+  }, [id, tick]);
 
-  useEffect(fetchIt, [fetchIt]);
+  // The summary runs in the background after the meeting ends: look again until it is done.
+  const processing = load.state === "ok" && load.m.status === "processing";
+  useEffect(() => {
+    if (!processing) return;
+    const timer = setInterval(() => setTick((n) => n + 1), 3000);
+    return () => clearInterval(timer);
+  }, [processing]);
 
-  if (load.state === "loading") {
-    return (
-      <p className="notice loading-note" role="status" aria-live="polite">
-        {t.loadingMeeting}
-      </p>
-    );
-  }
-  if (load.state === "error") {
-    return (
-      <div className="error-box" role="alert">
-        {t.meetingLoadFailed}{" "}
-        <button type="button" className="link-btn" onClick={fetchIt}>
-          {t.retry}
-        </button>
-      </div>
-    );
-  }
-  if (load.state === "missing") return null;
+  return {
+    load,
+    reload: () => setTick((n) => n + 1),
+    set: (m: MeetingDetail) => setLoad({ state: "ok", m }),
+    retry: () => {
+      setLoad({ state: "loading" });
+      setTick((n) => n + 1);
+    },
+  };
+}
 
-  const m = load.m;
+export function MeetingSections({ m, onChange }: { m: MeetingDetail; onChange: (next: MeetingDetail) => void }) {
   return (
     <>
       {m.status === "processing" && <StatusPanel kind="processing" />}
@@ -56,7 +54,7 @@ export function MeetingSections({ id }: { id: string }) {
           kind="failed"
           onRetry={async () => {
             const next = await reprocessMeeting(m.id);
-            if (next) setLoad({ state: "ok", m: next });
+            if (next) onChange(next);
           }}
         />
       )}

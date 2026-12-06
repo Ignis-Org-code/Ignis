@@ -25,6 +25,11 @@ export default defineConfig(
     },
   },
   {
+    // Runs inside the browser's audio thread, which has its own globals.
+    files: ["apps/web/public/pcm-worklet.js"],
+    languageOptions: { globals: { AudioWorkletProcessor: "readonly", registerProcessor: "readonly", sampleRate: "readonly" } },
+  },
+  {
     files: ["apps/api/**/*.ts", "*.js"],
     languageOptions: { globals: globals.node },
   },

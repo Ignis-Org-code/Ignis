@@ -5,13 +5,33 @@ import { useSyncExternalStore } from "react";
 /** AI work the pill can name. Add a key here and a label in i18n (`thinking*`). */
 export type JobKind = "summary" | "hint" | "practice";
 
-export type LiveHint = { id: number; suggestion: string; gloss: string; trigger: "auto" | "manual"; atMs: number };
+export type LiveHint = {
+  id: string;
+  suggestion: string;
+  gloss: string;
+  /** Other options the model offered, best first (the card shows the first one large). */
+  others: { suggestion: string; gloss: string }[];
+  trigger: "auto" | "manual";
+  atMs: number;
+};
+
+export type LiveSegment = { id: string; speaker: "me" | "others"; text: string; startMs: number };
 
 export type LiveMeeting = {
+  /** Meeting id on the server. */
+  id: string;
   startedAt: number;
   hints: LiveHint[];
   /** Ignis is looking for a word right now. */
   finding: boolean;
+  /** Finished sentences, in order. */
+  segments: LiveSegment[];
+  /** The sentence being said right now on each channel (replaced as the words arrive). */
+  partial: { me?: string; others?: string };
+  /** connecting: socket opening · live: listening · ending: closing and queueing the summary. */
+  phase: "connecting" | "live" | "ending";
+  /** Last problem worth telling the person about (a code, translated by the UI). */
+  error: string | null;
 };
 
 type State = {
@@ -50,62 +70,12 @@ export async function think<V>(kind: JobKind, work: Promise<V>): Promise<V> {
 }
 
 // ---- Live meeting --------------------------------------------------------------
-// Preview only: the desktop app streams real hints. Until the web app gets audio, a meeting
-// here plays sample hints on a timer so the card and the pill can be seen working.
+// The state is written by lib/live.ts (microphone + socket); the card and the room page only read it.
 
-const samplePool: Array<Pick<LiveHint, "suggestion" | "gloss">> = [
-  { suggestion: "spreadsheet", gloss: "planilha" },
-  { suggestion: "postpone", gloss: "adiar" },
-  { suggestion: "deadline", gloss: "prazo" },
-  { suggestion: "follow up", gloss: "dar retorno" },
-  { suggestion: "bottleneck", gloss: "gargalo" },
-  { suggestion: "rough estimate", gloss: "estimativa aproximada" },
-  { suggestion: "on track", gloss: "dentro do prazo" },
-];
-
-const FIRST_AUTO_MS = 7000;
-const AUTO_EVERY_MS = 18000;
-const FIND_MS = 1600;
-
-let autoTimer: ReturnType<typeof setTimeout> | undefined;
-let findTimer: ReturnType<typeof setTimeout> | undefined;
-let nextId = 1;
-
-function scheduleAuto(delay: number) {
-  clearTimeout(autoTimer);
-  autoTimer = setTimeout(() => {
-    findHint("auto");
-    scheduleAuto(AUTO_EVERY_MS);
-  }, delay);
+export function setMeeting(next: LiveMeeting | null) {
+  set({ meeting: next });
 }
 
-function findHint(trigger: LiveHint["trigger"]) {
-  const m = state.meeting;
-  if (!m || m.finding) return;
-  set({ meeting: { ...m, finding: true } });
-  findTimer = setTimeout(() => {
-    const cur = state.meeting;
-    if (!cur) return;
-    const pick = samplePool[cur.hints.length % samplePool.length]!;
-    const hint: LiveHint = { ...pick, id: nextId++, trigger, atMs: Date.now() - cur.startedAt };
-    set({ meeting: { ...cur, finding: false, hints: [...cur.hints, hint] } });
-  }, FIND_MS);
-}
-
-export function startMeeting() {
-  if (state.meeting) return;
-  set({ meeting: { startedAt: Date.now(), hints: [], finding: false } });
-  scheduleAuto(FIRST_AUTO_MS);
-}
-
-/** The person asked for a word (the manual hint). Pushes the next automatic one back. */
-export function askForHint() {
-  findHint("manual");
-  scheduleAuto(AUTO_EVERY_MS);
-}
-
-export function endMeeting() {
-  clearTimeout(autoTimer);
-  clearTimeout(findTimer);
-  set({ meeting: null });
+export function updateMeeting(patch: (m: LiveMeeting) => LiveMeeting) {
+  if (state.meeting) set({ meeting: patch(state.meeting) });
 }

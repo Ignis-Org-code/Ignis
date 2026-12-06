@@ -3,14 +3,27 @@ import { sql } from "drizzle-orm";
 import cookie from "@fastify/cookie";
 import cors from "@fastify/cors";
 import type { Db } from "./db/client.js";
+import { createJobs, type Jobs } from "./ai/jobs.js";
+import type { Llm } from "./llm/client.js";
+import { registerLive } from "./live/gateway.js";
+import type { SttProvider } from "./stt/types.js";
 import { registerMeetings } from "./meetings/routes.js";
 import { registerAuth, type AuthConfig } from "./auth/routes.js";
 
-export type AppDeps = { db: Db; webOrigin: string; auth: AuthConfig };
+export type AppDeps = {
+  db: Db;
+  webOrigin: string;
+  auth: AuthConfig;
+  stt: SttProvider;
+  /** Claude client. Null when no ANTHROPIC_API_KEY is set: hints are off and summaries end as "failed". */
+  llm?: Llm | null;
+  features?: { autoStutterDetector?: boolean };
+};
 
 declare module "fastify" {
   interface FastifyInstance {
     db: Db;
+    jobs: Jobs;
   }
 }
 
@@ -24,7 +37,14 @@ export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
   await app.register(cors, { origin: deps.webOrigin, credentials: true });
   await app.register(cookie);
   registerAuth(app, deps.auth);
+  app.decorate("jobs", createJobs({ db: deps.db, llm: deps.llm ?? null, log: app.log }));
   registerMeetings(app);
+  await registerLive(app, {
+    stt: deps.stt,
+    webOrigin: deps.webOrigin,
+    llm: deps.llm ?? null,
+    autoStutter: deps.features?.autoStutterDetector ?? true,
+  });
 
   app.get("/health", async (_req, reply) => {
     try {

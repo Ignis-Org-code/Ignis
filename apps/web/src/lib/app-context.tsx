@@ -1,11 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { fetchMe, logout } from "./api";
 import { dictionaries, type Lang, type T } from "./i18n";
 
 export type Theme = "dark" | "light";
 
 export type Session = {
-  company: string; // subdomain, e.g. "acme"
-  companyName: string;
   email: string;
   firstName: string;
   isAdmin: boolean;
@@ -78,8 +77,21 @@ export function AppProvider({ children }: { children: ReactNode }) {
     save("ignis.session", s);
   }, []);
   const signOut = useCallback(() => {
+    void logout().catch(() => {});
     setSession(null);
     save("ignis.session", null);
+  }, []);
+
+  // The cookie is the truth: a stored session without a valid cookie is dropped at start-up.
+  useEffect(() => {
+    if (!load<Session | null>("ignis.session", null)) return;
+    void fetchMe()
+      .then((me) => {
+        if (me) return;
+        setSession(null);
+        save("ignis.session", null);
+      })
+      .catch(() => {}); // API unreachable: keep the screen, requests will fail visibly
   }, []);
 
   const value = useMemo<AppState>(

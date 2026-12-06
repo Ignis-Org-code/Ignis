@@ -4,7 +4,8 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useApp } from "../lib/app-context";
-import { askForHint, endMeeting, useIgnis, type LiveMeeting } from "../lib/ignis";
+import { useIgnis, type LiveMeeting } from "../lib/ignis";
+import { askForHint, endMeeting } from "../lib/live";
 import { FlameMark, type FlameState } from "./IgnisPresence";
 
 type PipApi = { requestWindow(o?: { width?: number; height?: number }): Promise<Window>; window: Window | null };

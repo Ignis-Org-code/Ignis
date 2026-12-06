@@ -121,13 +121,7 @@ export function Shell({ current, children }: { current: string; children: ReactN
           ))}
         </div>
         <div className="drawer-foot">
-          {session && (
-            <p className="muted small">
-              {session.email}
-              <br />
-              {session.company}.ignistalks.com
-            </p>
-          )}
+          {session && <p className="muted small">{session.email}</p>}
           <a className="link-btn" href={href("privacy")} aria-current={current === "privacy" ? "page" : undefined}>
             {t.privacy}
           </a>

@@ -36,6 +36,8 @@ COPY --from=prod-deps /app/apps/api/package.json apps/api/
 COPY --from=prod-deps /app/apps/api/node_modules apps/api/node_modules
 COPY --from=build /app/apps/api/dist apps/api/dist
 COPY apps/api/migrations apps/api/migrations
+# Read at runtime by the LLM client (dist/llm -> ../../prompts); server.ts loads them at boot.
+COPY apps/api/prompts apps/api/prompts
 
 WORKDIR /app/apps/api
 USER node

@@ -69,6 +69,15 @@ E-mail + senha, sessão em cookie `HttpOnly` assinado (7 dias). Senha com hash s
 
 Rotas protegidas usam `preHandler: app.requireAuth`. Usuário de exemplo (só dev, após `db:seed`): `ana.souza@acme.com` / `ignis-demo-123`. Login com Google ainda não implementado.
 
+### Reunião ao vivo, hints e resumo
+
+- **Socket:** `GET /ws/meetings/:id` (cookie de sessão, `Origin` igual ao `WEB_ORIGIN`). O front manda áudio PCM 16 kHz em frames binários (`[canal: 0 = eu, 1 = outros][PCM]`) e `{"type":"meeting.end"|"hint.request"|"hint.accept"}`; recebe `segment.partial`, `segment.final`, `hint.started`, `hint.result`, `meeting.ended` e `error`. Cada fala final é salva em `segments`.
+- **STT:** `STT_PROVIDER=elevenlabs` (Scribe v2 Realtime, uma conexão por canal) com `STT_API_KEY` (a chave secreta `sk_…`). `fake` repete uma transcrição fixa, sem rede.
+- **Hints:** o detector (`ai/stutter.ts`: pausa ≥ 1,2 s no meio da frase ou preenchimento + silêncio ≥ 0,8 s) ou `hint.request` chamam o modelo rápido com o último minuto de conversa. Sem `ANTHROPIC_API_KEY`, os hints ficam desligados.
+- **Resumo e melhorias:** ao encerrar, um job em processo (`ai/jobs.ts`) chama o modelo mais capaz e leva a reunião para `ready` ou `failed`. Reuniões presas em `processing` por um restart são reenfileiradas no boot. `POST /meetings/:id/reprocess` tenta de novo as que falharam.
+- **Prompts** versionados em `apps/api/prompts/`. O texto da conversa nunca vai para o log.
+- **Web em dev:** acesse por `http://localhost:5173` (o `WEB_ORIGIN`); o Vite encaminha `/api` (inclusive o WebSocket) para a API.
+
 ## Variáveis de ambiente e segredos
 
 - Todas as variáveis da API estão documentadas em `apps/api/.env.example` e são validadas na inicialização (`apps/api/src/config.ts`). Se algo estiver faltando ou inválido, a API não sobe e lista cada problema pelo nome da variável, sem mostrar valores.

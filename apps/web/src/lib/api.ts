@@ -1,68 +1,100 @@
-// Stand-in for the backend. Every function here is async and returns the same
-// shape the real endpoints should, so swapping in fetch() calls later is local to this file.
-import type { Session } from "./app-context";
-import { meetingDetails, type MeetingDetail } from "./meeting-data";
-import { think } from "./ignis";
+// Calls to the backend. Auth and meetings are real; costs and training are still stand-ins
+// (async, same shape as the endpoints they will become), so swapping them in stays local to this file.
+import { ApiError, http } from "./http";
+import type { ImprovementItem, MeetingDetail } from "./meeting-data";
 import { costPeriod, meetingCosts, type MeetingCost } from "./cost-data";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Demo-only values. Remove when the auth endpoints exist. */
-export const DEMO = { unknownCompany: "nope", code: "481920" };
+export type Me = { id: string; email: string; name: string | null; isAdmin: boolean };
 
-export async function lookupCompany(slug: string): Promise<{ slug: string; name: string } | null> {
-  await wait(350);
-  if (slug === DEMO.unknownCompany) return null;
-  const name = slug
-    .split("-")
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join(" ");
-  return { slug, name };
-}
+export const signup = (email: string, password: string, name?: string) =>
+  http<{ user: Me }>("POST", "/auth/signup", { email, password, ...(name ? { name } : {}) }).then((r) => r.user);
+export const login = (email: string, password: string) =>
+  http<{ user: Me }>("POST", "/auth/login", { email, password }).then((r) => r.user);
+export const logout = () => http<void>("POST", "/auth/logout");
+/** The signed-in person, or null when the cookie is missing or expired. */
+export const fetchMe = () =>
+  http<{ user: Me }>("GET", "/auth/me")
+    .then((r) => r.user)
+    .catch((e: unknown) => {
+      if (e instanceof ApiError && e.status === 401) return null;
+      throw e;
+    });
 
-export async function requestCode(_company: string, _email: string): Promise<void> {
-  await wait(450);
-}
+/** Permanently deletes one meeting and everything that hangs from it (LGPD). DELETE /meetings/:id */
+export const deleteMeeting = (id: string) => http<void>("DELETE", `/meetings/${id}`);
 
-export async function verifyCode(company: { slug: string; name: string }, email: string, code: string): Promise<Session | null> {
-  await wait(400);
-  if (code !== DEMO.code) return null;
-  const local = email.split("@")[0] ?? "";
-  const first = local.split(/[._-]/)[0] ?? local;
+export type MeetingListItem = {
+  id: string;
+  status: "live" | "processing" | "ready" | "failed";
+  startedAt: string;
+  durationS: number | null;
+  hintCount: number;
+};
+/** GET /meetings: the signed-in person's meetings, newest first. */
+export const listMeetings = () => http<{ meetings: MeetingListItem[] }>("GET", "/meetings").then((r) => r.meetings);
+
+type ApiMeeting = {
+  meeting: { id: string; status: MeetingDetail["status"] | "live"; startedAt: string; durationS: number | null };
+  segments: { id: string; speaker: "me" | "others"; text: string; startMs: number }[];
+  hints: { atMs: number; triggerType: "auto" | "manual"; accepted: boolean; suggestionsJson: { suggestion: string; gloss_pt: string }[] }[];
+  translations: { id: string; atMs: number; direction: "others_to_native" | "me_to_meeting"; sourceText: string; translatedText: string }[];
+  summary: { executiveSummary: string; topicsJson: string[]; decisionsJson: string[]; nextStepsJson: string[] } | null;
+  improvements: ImprovementItem[];
+};
+
+/** GET /meetings/:id: transcript, hints, translations, summary and improvements. null when it does not exist. */
+export async function getMeeting(id: string): Promise<MeetingDetail | null> {
+  let r: ApiMeeting;
+  try {
+    r = await http<ApiMeeting>("GET", `/meetings/${id}`);
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    throw e;
+  }
   return {
-    company: company.slug,
-    companyName: company.name,
-    email,
-    firstName: first.charAt(0).toUpperCase() + first.slice(1),
-    isAdmin: true, // sample user sees the Company menu group
+    id: r.meeting.id,
+    startedAt: r.meeting.startedAt,
+    // "live" means the person is still in it (or closed the tab): show it as being worked on.
+    status: r.meeting.status === "live" ? "processing" : r.meeting.status,
+    durationMin: Math.max(1, Math.round((r.meeting.durationS ?? 0) / 60)),
+    transcript: r.segments.map((s) => ({ id: s.id, speaker: s.speaker, text: s.text, startMs: s.startMs })),
+    hints: r.hints.flatMap((h) =>
+      h.suggestionsJson[0]
+        ? [
+            {
+              atMs: h.atMs,
+              suggestion: h.suggestionsJson[0].suggestion,
+              gloss: h.suggestionsJson[0].gloss_pt,
+              trigger: h.triggerType,
+              accepted: h.accepted,
+            },
+          ]
+        : [],
+    ),
+    translations: r.translations.map((t) => ({
+      id: t.id,
+      atMs: t.atMs,
+      direction: t.direction === "others_to_native" ? "othersToNative" : "meToMeeting",
+      sourceText: t.sourceText,
+      translatedText: t.translatedText,
+    })),
+    summary: r.summary && {
+      executive: r.summary.executiveSummary,
+      topics: r.summary.topicsJson,
+      decisions: r.summary.decisionsJson,
+      nextSteps: r.summary.nextStepsJson,
+    },
+    metrics: null, // speech metrics (E5-5) are not computed yet
+    improvements: r.improvements,
   };
 }
 
-export async function findCompaniesByEmail(_email: string): Promise<void> {
-  await wait(450);
-}
-
-/**
- * Permanently deletes one meeting: its transcript, hints, translations, summary, improvements and report (no audio is ever stored) (LGPD right to erasure).
- * Real endpoint: DELETE /api/meetings/:id. The preview only remembers the id in the browser.
- */
-export async function deleteMeeting(_meetingId: string): Promise<void> {
-  await wait(500);
-}
-
-/** GET /meetings/:id: transcript, hints, translations, summary and speech metrics. null when it does not exist. */
-export async function getMeeting(id: string): Promise<MeetingDetail | null> {
-  await wait(400);
-  return meetingDetails[id] ?? null;
-}
-
-/** POST /meetings/:id/reprocess: re-queues a failed summary job. The meeting goes back to "processing". */
+/** POST /meetings/:id/reprocess: re-queues a failed summary. The meeting goes back to "processing". */
 export async function reprocessMeeting(id: string): Promise<MeetingDetail | null> {
-  await think("summary", wait(2400)); // the summary model runs: show Ignis thinking
-  const m = meetingDetails[id];
-  if (!m) return null;
-  m.status = "processing";
-  return { ...m };
+  await http("POST", `/meetings/${id}/reprocess`);
+  return getMeeting(id);
 }
 
 /** POST /improvements/:id/train: sets marked_for_training (on) or clears it (off). */
