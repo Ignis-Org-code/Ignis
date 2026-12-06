@@ -1,12 +1,13 @@
 // Quick spoken practice in the browser: Ignis speaks (speech synthesis) and listens
 // (speech recognition, Chrome and Edge). Anywhere else the person types the answer.
-import { words, type Word } from "./sample-data";
+import { type Word } from "./sample-data";
+import { getWords } from "./insights";
 
 export const DRILL_SIZE = 5;
 
 /** The words to drill: needed but not yet used on their own (stages 1–3), most-needed first. */
 export function drillWords(): Word[] {
-  return words
+  return getWords()
     .filter((w) => w.stage >= 1 && w.stage <= 3)
     .sort((a, b) => b.timesNeeded - a.timesNeeded || a.stage - b.stage)
     .slice(0, DRILL_SIZE);

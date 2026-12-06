@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useApp } from "../lib/app-context";
 import { href } from "../lib/router";
-import { words, type Word } from "../lib/sample-data";
+import { type Word } from "../lib/sample-data";
+import { getWords } from "../lib/insights";
 import { think } from "../lib/ignis";
 import { canListen, drillWords, exampleFor, listen, saidWord, speak, stopSpeaking } from "../lib/practice";
 import { PageHead } from "../components/bits";
@@ -9,7 +10,7 @@ import { FlameMark, type FlameState } from "../components/IgnisPresence";
 
 export function Practice() {
   const { t } = useApp();
-  const ready = words.filter((w) => w.stage >= 1 && w.stage <= 3).length;
+  const ready = getWords().filter((w) => w.stage >= 1 && w.stage <= 3).length;
   const [run, setRun] = useState(0); // 0: not started; each new number is a fresh session
 
   return (
