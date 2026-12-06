@@ -75,6 +75,14 @@ Rotas protegidas usam `preHandler: app.requireAuth`. Usuário de exemplo (só de
 - **STT:** `STT_PROVIDER=elevenlabs` (Scribe v2 Realtime, uma conexão por canal) com `STT_API_KEY` (a chave secreta `sk_…`). `fake` repete uma transcrição fixa, sem rede.
 - **Hints:** o detector (`ai/stutter.ts`: pausa ≥ 1,2 s no meio da frase ou preenchimento + silêncio ≥ 0,8 s) ou `hint.request` chamam o modelo rápido com o último minuto de conversa. Sem `ANTHROPIC_API_KEY`, os hints ficam desligados.
 - **Resumo e melhorias:** ao encerrar, um job em processo (`ai/jobs.ts`) chama o modelo mais capaz e leva a reunião para `ready` ou `failed`. Reuniões presas em `processing` por um restart são reenfileiradas no boot. `POST /meetings/:id/reprocess` tenta de novo as que falharam.
+- **Reconexão:** ao conectar, o servidor devolve `ready` com `elapsedMs` e `lang` e recarrega do banco o último minuto de fala para o contexto dos hints. Um segundo socket para a mesma reunião derruba o primeiro. Sem socket por `LIVE_GRACE_SECONDS` (padrão 120), a reunião é encerrada sozinha e vai para o resumo. Quando o ElevenLabs encerra a sessão por tempo (`session_time_limit_exceeded`), o canal reabre no próximo áudio, sem aviso.
+
+| Código ao fechar o socket | Significado |
+| --- | --- |
+| `1000` | encerrada (`meeting.end`) |
+| `4404` | a reunião não existe ou não é sua |
+| `4409` | a reunião não está `live`, ou outro socket a substituiu |
+| `4410` | a reunião foi apagada |
 - **Prompts** versionados em `apps/api/prompts/`. O texto da conversa nunca vai para o log.
 - **Web em dev:** acesse por `http://localhost:5173` (o `WEB_ORIGIN`); o Vite encaminha `/api` (inclusive o WebSocket) para a API.
 

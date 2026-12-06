@@ -48,6 +48,10 @@ export function createElevenLabsStt(opts: { apiKey: string; baseUrl?: string; si
             break;
           case "session_started":
             break;
+          case "session_time_limit_exceeded":
+            // Not a failure of ours: the service caps session length. The gateway reopens quietly.
+            fail("session_time_limit_exceeded");
+            break;
           default:
             // Error types are named (auth_error, quota_exceeded, rate_limited, ...). Report the type only:
             // the vendor's message is not guaranteed to be free of request content.

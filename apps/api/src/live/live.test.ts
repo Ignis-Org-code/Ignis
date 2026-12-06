@@ -222,4 +222,120 @@ describe("live socket", () => {
       await broken.close();
     }
   }, 15000);
+
+  describe("when the connection goes away", () => {
+    const statusOf = async (id: string) => (await handle.db.select().from(meetings).where(eq(meetings.id, id)))[0]!.status;
+    const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+    it("ends a meeting nobody came back to, but not one that reconnected in time", async () => {
+      const gone = await newMeeting();
+      const back = await newMeeting();
+      const a = await connect(gone);
+      const b = await connect(back);
+      a.ws.close();
+      b.ws.close();
+      await pause(200);
+
+      const t0 = Date.now();
+      await app.live.sweep(t0 + 60_000);
+      expect(await statusOf(gone)).toBe("live"); // still inside the 2 min window
+
+      const again = await connect(back); // reconnects at minute one
+      await app.live.sweep(t0 + 130_000);
+      expect(await statusOf(gone)).toBe("processing");
+      expect(await statusOf(back)).toBe("live");
+      await app.jobs.idle();
+      expect(await statusOf(gone)).toBe("ready");
+
+      again.ws.send(JSON.stringify({ type: "meeting.end" }));
+      await until(() => again.events.some((e) => e.type === "meeting.ended"));
+    }, 15000);
+
+    it("also ends a meeting whose socket never opened", async () => {
+      const id = await newMeeting();
+      const t0 = Date.now();
+      await app.live.sweep(t0);
+      expect(await statusOf(id)).toBe("live");
+      await app.live.sweep(t0 + 121_000);
+      expect(await statusOf(id)).toBe("processing");
+      await app.jobs.idle();
+    });
+
+    it("closes the socket with 4410 when the meeting is deleted", async () => {
+      const id = await newMeeting();
+      const { ws, events } = await connect(id);
+      await until(() => events.some((e) => e.type === "ready"));
+      const closing = closed(ws);
+      const res = await app.inject({ method: "DELETE", url: `/meetings/${id}`, headers: { cookie } });
+      expect(res.statusCode).toBe(204);
+      expect(await closing).toBe(4410);
+    });
+
+    it("tells the client where the clock is and keeps the last minute as hint context", async () => {
+      const id = await newMeeting();
+      await handle.db.insert(segments).values({
+        meetingId: id,
+        speaker: "others",
+        text: "Could you share the quarterly forecast before the call?",
+        lang: "en",
+        startMs: 0,
+        endMs: 1000,
+      });
+      const { ws, events } = await connect(id);
+      await until(() => events.some((e) => e.type === "ready"));
+      expect(events.find((e) => e.type === "ready")).toMatchObject({ lang: "en", elapsedMs: expect.any(Number) });
+
+      ws.send(JSON.stringify({ type: "hint.request" }));
+      await until(() => events.some((e) => e.type === "hint.result"));
+      expect(fakeLlm.calls.at(-1)!.input).toContain("quarterly forecast");
+      ws.close();
+    });
+
+    it("reopens the speech service quietly when it hits its session time limit", async () => {
+      let opens = 0;
+      const limited = await buildApp({
+        db: handle.db,
+        webOrigin: ORIGIN,
+        auth: { sessionSecret: "s".repeat(32), secureCookies: false },
+        stt: {
+          name: "limited",
+          async open(_o, h) {
+            const n = ++opens;
+            return {
+              send() {
+                if (n === 1) {
+                  h.onPartial("we should postpone the");
+                  setTimeout(() => h.onError("session_time_limit_exceeded"), 10);
+                }
+              },
+              close() {},
+            };
+          },
+        },
+      });
+      await limited.listen({ port: 0, host: "127.0.0.1" });
+      try {
+        const c = cookieOf(
+          await limited.inject({ method: "POST", url: "/auth/login", payload: { email: SAMPLE.email, password: SAMPLE.password } }),
+        );
+        const id = (await limited.inject({ method: "POST", url: "/meetings", headers: { cookie: c }, payload: { consent: true } })).json()
+          .meeting.id as string;
+        const ws = new WebSocket(`ws://127.0.0.1:${(limited.server.address() as { port: number }).port}/ws/meetings/${id}`, {
+          headers: { cookie: c, origin: ORIGIN },
+        });
+        const events: LiveMsg[] = [];
+        ws.on("message", (d, bin) => !bin && events.push(JSON.parse(d.toString())));
+        await new Promise((r) => ws.on("open", r));
+        ws.send(audio(0, 100));
+        await until(() => events.some((e) => e.type === "segment.final"));
+        expect(events.find((e) => e.type === "segment.final")!.segment.text).toBe("we should postpone the");
+        ws.send(audio(0, 100));
+        await until(() => opens === 2);
+        expect(events.some((e) => e.type === "error")).toBe(false);
+        ws.close();
+      } finally {
+        await limited.close();
+      }
+    });
+  });
 });

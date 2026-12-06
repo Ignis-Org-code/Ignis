@@ -18,6 +18,8 @@ export type AppDeps = {
   /** Claude client. Null when no ANTHROPIC_API_KEY is set: hints are off and summaries end as "failed". */
   llm?: Llm | null;
   features?: { autoStutterDetector?: boolean };
+  /** Seconds a live meeting may go without a socket before it is ended (default 120). */
+  liveGraceSeconds?: number;
 };
 
 declare module "fastify" {
@@ -44,6 +46,7 @@ export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
     webOrigin: deps.webOrigin,
     llm: deps.llm ?? null,
     autoStutter: deps.features?.autoStutterDetector ?? true,
+    graceMs: (deps.liveGraceSeconds ?? 120) * 1000,
   });
 
   app.get("/health", async (_req, reply) => {

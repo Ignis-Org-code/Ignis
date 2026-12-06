@@ -28,6 +28,7 @@ const app = await buildApp(
     llm: config.ANTHROPIC_API_KEY
       ? createAnthropicLlm({ apiKey: config.ANTHROPIC_API_KEY, fastModel: config.LLM_FAST_MODEL, smartModel: config.LLM_SMART_MODEL })
       : null,
+    liveGraceSeconds: config.LIVE_GRACE_SECONDS,
     features: { autoStutterDetector: config.FEATURE_AUTO_STUTTER_DETECTOR },
     stt: config.STT_PROVIDER === "elevenlabs" ? createElevenLabsStt({ apiKey: config.STT_API_KEY! }) : createFakeStt(),
     auth: { sessionSecret: config.SESSION_SECRET, secureCookies: config.NODE_ENV === "production" },
