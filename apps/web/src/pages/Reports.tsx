@@ -1,22 +1,31 @@
 import { useEffect, useRef, useState } from "react";
 import { useApp, useLocaleDate } from "../lib/app-context";
-import { deleteMeeting } from "../lib/api";
+import { deleteMeeting, listMeetings, type MeetingListItem } from "../lib/api";
 import { go, href } from "../lib/router";
-import { reports, wordById } from "../lib/sample-data";
 import { Icon, PageHead } from "../components/bits";
-import { MeetingSections, TrainToggle } from "./Meeting";
+import { MeetingSections, TrainToggle, useMeeting } from "./Meeting";
 
 // Set just before navigating back to the list, so the list can confirm the deletion once.
 let justDeleted = false;
 
 export function Reports() {
-  const { t, deletedMeetings } = useApp();
+  const { t } = useApp();
   const fmt = useLocaleDate();
-  const visible = reports.filter((r) => !deletedMeetings.includes(r.id));
+  const [state, setState] = useState<{ s: "loading" } | { s: "error" } | { s: "ok"; items: MeetingListItem[] }>({ s: "loading" });
   const [deletedNote] = useState(() => justDeleted);
   useEffect(() => {
     justDeleted = false;
+    let live = true;
+    listMeetings()
+      .then((items) => live && setState({ s: "ok", items }))
+      .catch(() => live && setState({ s: "error" }));
+    return () => {
+      live = false;
+    };
   }, []);
+
+  const statusLabel = (s: MeetingListItem["status"]) =>
+    s === "ready" ? t.meetingStatusReady : s === "failed" ? t.meetingStatusFailed : t.meetingStatusProcessing;
 
   return (
     <>
@@ -26,33 +35,46 @@ export function Reports() {
           {t.meetingDeleted}
         </p>
       )}
-      {visible.length === 0 ? (
-        <p className="empty">{t.noReportsYet}</p>
-      ) : (
-        <ul className="report-list">
-          {visible.map((r) => (
-            <li key={r.id}>
-              <a className="report-row" href={href(`reports/${r.id}`)}>
-                <span>
-                  <b>{fmt(r.at)}</b>
-                  <span className="muted small">
-                    {t.toPutRight(r.corrections.length)} · {t.wordsNeededCount(r.wordsNeeded.length)}
-                  </span>
-                </span>
-                {Icon.chevron}
-              </a>
-            </li>
-          ))}
-        </ul>
+      {state.s === "loading" && (
+        <p className="notice loading-note" role="status">
+          {t.loadingMeeting}
+        </p>
       )}
+      {state.s === "error" && (
+        <p className="error-box" role="alert">
+          {t.reportsLoadFailed}
+        </p>
+      )}
+      {state.s === "ok" &&
+        (state.items.length === 0 ? (
+          <p className="empty">{t.noReportsYet}</p>
+        ) : (
+          <ul className="report-list">
+            {state.items.map((r) => (
+              <li key={r.id}>
+                <a className="report-row" href={href(`reports/${r.id}`)}>
+                  <span>
+                    <b>{fmt(r.startedAt)}</b>
+                    <span className="muted small">
+                      {statusLabel(r.status)}
+                      {r.durationS ? ` · ${t.meetingMinutes(Math.max(1, Math.round(r.durationS / 60)))}` : ""}
+                      {` · ${t.meetingHintsCount(r.hintCount)}`}
+                    </span>
+                  </span>
+                  {Icon.chevron}
+                </a>
+              </li>
+            ))}
+          </ul>
+        ))}
     </>
   );
 }
 
 export function ReportDetail({ id }: { id: string }) {
-  const { t, lang, deletedMeetings } = useApp();
+  const { t } = useApp();
   const fmt = useLocaleDate();
-  const r = deletedMeetings.includes(id) ? undefined : reports.find((x) => x.id === id);
+  const { load, set, retry } = useMeeting(id);
 
   const back = (
     <a className="back-link" href={href("reports")}>
@@ -61,7 +83,30 @@ export function ReportDetail({ id }: { id: string }) {
     </a>
   );
 
-  if (!r) {
+  if (load.state === "loading") {
+    return (
+      <>
+        {back}
+        <p className="notice loading-note" role="status" aria-live="polite">
+          {t.loadingMeeting}
+        </p>
+      </>
+    );
+  }
+  if (load.state === "error") {
+    return (
+      <>
+        {back}
+        <div className="error-box" role="alert">
+          {t.meetingLoadFailed}{" "}
+          <button type="button" className="link-btn" onClick={retry}>
+            {t.retry}
+          </button>
+        </div>
+      </>
+    );
+  }
+  if (load.state === "missing") {
     return (
       <>
         {back}
@@ -70,86 +115,98 @@ export function ReportDetail({ id }: { id: string }) {
     );
   }
 
+  const m = load.m;
+  const items = m.improvements ?? [];
+  const wentWell = items.filter((i) => i.dimension === "strength");
+  const fixes = items.filter((i) => i.dimension !== "strength");
+  const nextTime = fixes[0]?.explanation;
+  const words = m.hints.filter((h, i, all) => all.findIndex((x) => x.suggestion === h.suggestion) === i);
+
   return (
     <>
       {back}
-      <PageHead title={t.reportFrom(fmt(r.at))}>
+      <PageHead title={t.reportFrom(fmt(m.startedAt ?? new Date().toISOString()))}>
         <p className="muted small">{t.onlyYou}</p>
       </PageHead>
 
-      <div className="report-top">
-        <section className="panel focus" aria-labelledby="next-h">
-          <h2 id="next-h" className="panel-title">
-            {t.nextTime}
-          </h2>
-          <p className="focus-text">{r.nextTime}</p>
-        </section>
-        <section className="panel" aria-labelledby="well-h">
-          <h2 id="well-h" className="panel-title">
-            {t.wentWell}
-          </h2>
-          <ul className="plain">
-            {r.wentWell.map((w) => (
-              <li key={w}>{w}</li>
-            ))}
-          </ul>
-        </section>
-      </div>
+      {m.status === "ready" && (nextTime || wentWell.length > 0) && (
+        <div className="report-top">
+          {nextTime && (
+            <section className="panel focus" aria-labelledby="next-h">
+              <h2 id="next-h" className="panel-title">
+                {t.nextTime}
+              </h2>
+              <p className="focus-text">{nextTime}</p>
+            </section>
+          )}
+          {wentWell.length > 0 && (
+            <section className="panel" aria-labelledby="well-h">
+              <h2 id="well-h" className="panel-title">
+                {t.wentWell}
+              </h2>
+              <ul className="plain">
+                {wentWell.map((w) => (
+                  <li key={w.id}>{w.explanation}</li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </div>
+      )}
 
-      {r.corrections.length > 0 && (
+      {m.status === "ready" && fixes.length > 0 && (
         <section className="panel" aria-labelledby="fix-h">
           <h2 id="fix-h" className="panel-title">
             {t.putRight}
           </h2>
           <p className="muted small">{t.trainNote}</p>
           <ol className="corrections">
-            {r.corrections.map((c) => (
-              <li key={c.said}>
-                <p className="muted small">
-                  {c.label[lang]} · {c.count}×
-                </p>
+            {fixes.map((c) => (
+              <li key={c.id}>
+                {c.category && <p className="muted small">{c.category.replace(/_/g, " ")}</p>}
                 <p className="said">
                   <span className="sr-only">{t.youSaid}: </span>
-                  <del>{c.said}</del>
+                  <del>{c.whatYouSaid}</del>
                 </p>
-                <p className="better">
-                  <span className="sr-only">{t.better}: </span>
-                  {c.better}
-                </p>
+                {c.betterVersion && (
+                  <p className="better">
+                    <span className="sr-only">{t.better}: </span>
+                    {c.betterVersion}
+                  </p>
+                )}
                 <p className="explain">{c.explanation}</p>
-                <TrainToggle improvementId={`${r.id}:${c.said}`} />
+                <TrainToggle improvementId={c.id} />
               </li>
             ))}
           </ol>
         </section>
       )}
 
-      <section className="panel needed-strip" aria-labelledby="rw-h">
-        <h2 id="rw-h" className="panel-title">
-          {t.wordsNeeded}
-        </h2>
-        <ul>
-          {r.wordsNeeded.map((id) => {
-            const w = wordById(id);
-            return w ? (
-              <li key={id}>
-                <b>{w.word}</b> <span className="muted">{w.native}</span>
+      {words.length > 0 && (
+        <section className="panel needed-strip" aria-labelledby="rw-h">
+          <h2 id="rw-h" className="panel-title">
+            {t.wordsNeeded}
+          </h2>
+          <ul>
+            {words.map((w) => (
+              <li key={w.suggestion}>
+                <b>{w.suggestion}</b> <span className="muted">{w.gloss}</span>
               </li>
-            ) : null;
-          })}
-        </ul>
-      </section>
+            ))}
+          </ul>
+        </section>
+      )}
 
-      <MeetingSections id={r.id} />
+      <MeetingSections m={m} onChange={set} />
 
-      <DeleteMeeting id={r.id} />
+      <DeleteMeeting id={m.id} />
     </>
   );
 }
 
 /** LGPD erasure for one meeting: explain what goes, ask once more, then delete. */
 function DeleteMeeting({ id }: { id: string }) {
-  const { t, markMeetingDeleted } = useApp();
+  const { t } = useApp();
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -169,7 +226,6 @@ function DeleteMeeting({ id }: { id: string }) {
     setFailed(false);
     try {
       await deleteMeeting(id);
-      markMeetingDeleted(id);
       justDeleted = true;
       go("reports");
     } catch {

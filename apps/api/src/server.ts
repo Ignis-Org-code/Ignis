@@ -1,6 +1,9 @@
 import { buildApp } from "./app.js";
 import { ConfigError, loadConfig, type Config } from "./config.js";
 import { openDbFromConfig } from "./db/client.js";
+import { createAnthropicLlm } from "./llm/client.js";
+import { createElevenLabsStt } from "./stt/elevenlabs.js";
+import { createFakeStt } from "./stt/fake.js";
 import { migrateUp } from "./db/migrate.js";
 
 let config: Config;
@@ -20,6 +23,11 @@ const app = await buildApp(
   {
     db: handle.db,
     webOrigin: config.WEB_ORIGIN,
+    llm: config.ANTHROPIC_API_KEY
+      ? createAnthropicLlm({ apiKey: config.ANTHROPIC_API_KEY, fastModel: config.LLM_FAST_MODEL, smartModel: config.LLM_SMART_MODEL })
+      : null,
+    features: { autoStutterDetector: config.FEATURE_AUTO_STUTTER_DETECTOR },
+    stt: config.STT_PROVIDER === "elevenlabs" ? createElevenLabsStt({ apiKey: config.STT_API_KEY! }) : createFakeStt(),
     auth: { sessionSecret: config.SESSION_SECRET, secureCookies: config.NODE_ENV === "production" },
   },
   {
@@ -39,6 +47,10 @@ if (handle.kind === "pglite") {
 } else {
   app.log.info({ db: "postgres" }, "database ready");
 }
+
+if (!config.ANTHROPIC_API_KEY) app.log.warn("ANTHROPIC_API_KEY is not set: hints are off and summaries will end as failed");
+const recovered = await app.jobs.recover();
+if (recovered) app.log.info({ recovered }, "re-queued meetings left in processing");
 
 app.addHook("onClose", () => handle.close());
 

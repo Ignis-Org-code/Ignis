@@ -1,0 +1,225 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { eq } from "drizzle-orm";
+import WebSocket from "ws";
+import { buildApp } from "../app.js";
+import { openDb, type DbHandle } from "../db/client.js";
+import { migrateUp } from "../db/migrate.js";
+import { SAMPLE, seedSampleData } from "../db/seed.js";
+import { meetings, segments } from "../db/schema.js";
+import { createFakeLlm } from "../llm/fake.js";
+import { createFakeStt } from "../stt/fake.js";
+import { hints } from "../db/schema.js";
+
+// Loose on purpose: tests poke at fields of many event shapes.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type LiveMsg = { type: string; [k: string]: any };
+const ORIGIN = "http://localhost:5173";
+const fakeLlm = createFakeLlm({
+  "hint.v1": () => ({ suggestions: [{ suggestion: "postpone", gloss_pt: "adiar", confidence: 0.9 }] }),
+  "summary.v1": () => ({ executive: "Resumo.", topics: [], decisions: [], nextSteps: [] }),
+  "improvements.v1": () => ({
+    improvements: [
+      { dimension: "grammar", whatYouSaid: "a", betterVersion: "b", explanation: "c", priority: 1 },
+      { dimension: "vocabulary", whatYouSaid: "a", betterVersion: "b", explanation: "c", priority: 2 },
+      { dimension: "strength", whatYouSaid: "a", explanation: "c", priority: 3 },
+    ],
+  }),
+});
+
+describe("live socket", () => {
+  let handle: DbHandle;
+  let app: Awaited<ReturnType<typeof buildApp>>;
+  let base: string;
+  let cookie: string;
+  let other: string;
+
+  const cookieOf = (res: { cookies: { name: string; value: string }[] }) =>
+    `ignis_session=${res.cookies.find((c) => c.name === "ignis_session")!.value}`;
+  const newMeeting = async (c = cookie) =>
+    (await app.inject({ method: "POST", url: "/meetings", headers: { cookie: c }, payload: { consent: true } })).json().meeting
+      .id as string;
+
+  /** Opens the socket and resolves with it plus every JSON event it receives. */
+  const connect = (id: string, headers: Record<string, string> = { cookie, origin: ORIGIN }) =>
+    new Promise<{ ws: WebSocket; events: LiveMsg[] }>((resolve, reject) => {
+      const ws = new WebSocket(`${base}/ws/meetings/${id}`, { headers });
+      const events: LiveMsg[] = [];
+      ws.on("message", (d, bin) => !bin && events.push(JSON.parse(d.toString())));
+      ws.on("open", () => resolve({ ws, events }));
+      ws.on("unexpected-response", (_r, res) => reject(Object.assign(new Error("http"), { status: res.statusCode })));
+      ws.on("error", () => {});
+    });
+  const closed = (ws: WebSocket) => new Promise<number>((r) => ws.on("close", (code) => r(code)));
+  const until = async (cond: () => boolean) => {
+    for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(cond()).toBe(true);
+  };
+  const audio = (channel: 0 | 1, ms: number) => Buffer.concat([Buffer.from([channel]), Buffer.alloc(ms * 32)]);
+
+  beforeAll(async () => {
+    handle = await openDb({});
+    await migrateUp(handle.db);
+    await seedSampleData(handle.db);
+    app = await buildApp({
+      db: handle.db,
+      webOrigin: ORIGIN,
+      auth: { sessionSecret: "s".repeat(32), secureCookies: false },
+      stt: createFakeStt({ msPerWord: 100 }),
+      llm: fakeLlm.llm,
+    });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    base = `ws://127.0.0.1:${(app.server.address() as { port: number }).port}`;
+    cookie = cookieOf(
+      await app.inject({ method: "POST", url: "/auth/login", payload: { email: SAMPLE.email, password: SAMPLE.password } }),
+    );
+    other = cookieOf(
+      await app.inject({ method: "POST", url: "/auth/signup", payload: { email: "eve@example.com", password: "longenough1" } }),
+    );
+  });
+  afterAll(async () => {
+    await app.close();
+    await handle.close();
+  });
+
+  it("refuses a foreign origin, no session, someone else's meeting and an ended meeting", async () => {
+    const id = await newMeeting();
+    await expect(connect(id, { cookie, origin: "http://evil.example" })).rejects.toMatchObject({ status: 403 });
+    await expect(connect(id, { origin: ORIGIN })).rejects.toMatchObject({ status: 401 });
+    const stranger = await connect(id, { cookie: other, origin: ORIGIN });
+    expect(await closed(stranger.ws)).toBe(4404);
+
+    const done = await newMeeting();
+    await app.inject({ method: "POST", url: `/meetings/${done}/end`, headers: { cookie } });
+    const late = await connect(done);
+    expect(await closed(late.ws)).toBe(4409);
+  });
+
+  it("turns audio into partials, then saved finals per channel, and ends the meeting", async () => {
+    const id = await newMeeting();
+    const { ws, events } = await connect(id);
+    const closing = closed(ws);
+    await until(() => events.some((e) => e.type === "ready"));
+
+    // 12 words' worth of "me" audio and 3 of "others" (100 ms per fake word).
+    for (let i = 0; i < 12; i++) ws.send(audio(0, 100));
+    for (let i = 0; i < 3; i++) ws.send(audio(1, 100));
+    await until(() => events.some((e) => e.type === "segment.final" && e.segment.speaker === "me"));
+
+    const partial = events.find((e) => e.type === "segment.partial")!;
+    expect(partial.text.length).toBeGreaterThan(0);
+    const final = events.find((e) => e.type === "segment.final" && e.segment.speaker === "me")!;
+    expect(final.segment.text).toContain("Thanks for joining");
+    expect(final.segment.endMs).toBeGreaterThanOrEqual(final.segment.startMs);
+
+    ws.send(JSON.stringify({ type: "meeting.end" }));
+    await until(() => events.some((e) => e.type === "meeting.ended"));
+    expect(events.find((e) => e.type === "meeting.ended")!.status).toBe("processing");
+    expect(await closing).toBe(1000);
+
+    const saved = await handle.db.select().from(segments).where(eq(segments.meetingId, id));
+    expect(saved.length).toBeGreaterThanOrEqual(2); // the finished sentence + the flushed "others" one
+    expect(saved.map((s) => s.speaker)).toEqual(expect.arrayContaining(["me", "others"]));
+    await app.jobs.idle();
+    const [done] = await handle.db.select().from(meetings).where(eq(meetings.id, id));
+    expect(done!.status).toBe("ready");
+  }, 15000);
+
+  it("answers a manual hint request, stores it, and records when it is accepted", async () => {
+    const id = await newMeeting();
+    const { ws, events } = await connect(id);
+    await until(() => events.some((e) => e.type === "ready"));
+    for (let i = 0; i < 4; i++) ws.send(audio(0, 100)); // a few words in progress
+    await until(() => events.filter((e) => e.type === "segment.partial").length >= 4);
+
+    ws.send(JSON.stringify({ type: "hint.request" }));
+    await until(() => events.some((e) => e.type === "hint.result"));
+    expect(events.some((e) => e.type === "hint.started" && e.trigger === "manual")).toBe(true);
+    const { hint } = events.find((e) => e.type === "hint.result")!;
+    expect(hint.suggestions[0]).toMatchObject({ suggestion: "postpone", gloss_pt: "adiar" });
+    expect(hint.trigger).toBe("manual");
+
+    ws.send(JSON.stringify({ type: "hint.accept", hintId: hint.id }));
+    for (let i = 0; i < 40; i++) {
+      const [row] = await handle.db.select().from(hints).where(eq(hints.id, hint.id));
+      if (row!.accepted) break;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    const [row] = await handle.db.select().from(hints).where(eq(hints.id, hint.id));
+    expect(row).toMatchObject({ accepted: true, triggerType: "manual" });
+    ws.close();
+  });
+
+  it("fires an automatic hint when the person goes quiet in the middle of a sentence", async () => {
+    const id = await newMeeting();
+    const { ws, events } = await connect(id);
+    await until(() => events.some((e) => e.type === "ready"));
+    for (let i = 0; i < 4; i++) ws.send(audio(0, 100)); // partial "Thanks for joining everyone," ... then silence
+    // No more audio: after 1.2 s without change the detector must ask for a hint by itself.
+    await new Promise((r) => setTimeout(r, 1500));
+    await until(() => events.some((e) => e.type === "hint.result"));
+    expect(events.find((e) => e.type === "hint.started")!.trigger).toBe("auto");
+    ws.close();
+  });
+
+  it("does not pay for a hint when there is nothing to complete", async () => {
+    const before = fakeLlm.calls.filter((c) => c.prompt === "hint.v1").length;
+    const id = await newMeeting();
+    const { ws, events } = await connect(id);
+    await until(() => events.some((e) => e.type === "ready"));
+    ws.send(JSON.stringify({ type: "hint.request" }));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(fakeLlm.calls.filter((c) => c.prompt === "hint.v1").length).toBe(before);
+    ws.close();
+  });
+
+  it("ignores malformed frames without dropping the connection", async () => {
+    const id = await newMeeting();
+    const { ws, events } = await connect(id);
+    await until(() => events.some((e) => e.type === "ready"));
+    ws.send("not json");
+    ws.send(Buffer.from([9, 1, 2, 3]));
+    ws.send(Buffer.from([0]));
+    await new Promise((r) => setTimeout(r, 200));
+    expect(ws.readyState).toBe(WebSocket.OPEN);
+    ws.close();
+  });
+
+  it("does not hammer the provider when it rejects the key", async () => {
+    let opens = 0;
+    const broken = await buildApp({
+      db: handle.db,
+      webOrigin: ORIGIN,
+      auth: { sessionSecret: "s".repeat(32), secureCookies: false },
+      stt: {
+        name: "broken",
+        async open(_o, h) {
+          opens++;
+          setTimeout(() => h.onError("auth_error"), 20);
+          return { send() {}, close() {} };
+        },
+      },
+    });
+    await broken.listen({ port: 0, host: "127.0.0.1" });
+    const brokenBase = `ws://127.0.0.1:${(broken.server.address() as { port: number }).port}`;
+    try {
+      const c = cookieOf(
+        await broken.inject({ method: "POST", url: "/auth/login", payload: { email: SAMPLE.email, password: SAMPLE.password } }),
+      );
+      const id = (await broken.inject({ method: "POST", url: "/meetings", headers: { cookie: c }, payload: { consent: true } })).json()
+        .meeting.id as string;
+      const ws = new WebSocket(`${brokenBase}/ws/meetings/${id}`, { headers: { cookie: c, origin: ORIGIN } });
+      const events: LiveMsg[] = [];
+      ws.on("message", (d, bin) => !bin && events.push(JSON.parse(d.toString())));
+      await new Promise((r) => ws.on("open", r));
+      for (let i = 0; i < 30; i++) {
+        ws.send(audio(0, 100)); // 3 s of audio frames
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(opens).toBe(1);
+      expect(events.filter((e) => e.type === "error")).toEqual([{ type: "error", code: "stt_auth_error" }]);
+      ws.close();
+    } finally {
+      await broken.close();
+    }
+  }, 15000);
+});

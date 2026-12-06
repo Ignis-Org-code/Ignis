@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { and, asc, count, desc, eq } from "drizzle-orm";
 import { z } from "zod";
+import { endLiveMeeting } from "./service.js";
 import { hints, improvements, meetings, segments, summaries, translations } from "../db/schema.js";
 
 const createBody = z.object({
@@ -73,26 +74,35 @@ export function registerMeetings(app: FastifyInstance) {
     return { meeting, segments: segs, hints: hintsOut, translations: trans, summary: summary ?? null, improvements: impr };
   });
 
-  /** Ends a live meeting: stores the duration and moves it to "processing" (the summary job picks it up from there, E5-1). */
   app.post("/meetings/:id/end", auth, async (req, reply) => {
     const params = idParam.safeParse(req.params);
     if (!params.success) return reply.code(404).send({ error: "not_found" });
-    const [current] = await app.db
-      .select()
-      .from(meetings)
-      .where(and(eq(meetings.id, params.data.id), eq(meetings.userId, req.user!.id)));
-    if (!current) return reply.code(404).send({ error: "not_found" });
-    if (current.status !== "live") return reply.code(409).send({ error: "not_live", status: current.status });
+    const r = await endLiveMeeting(app.db, req.user!.id, params.data.id);
+    if (r.ok) {
+      app.jobs.enqueue(r.meeting.id);
+      return { meeting: r.meeting };
+    }
+    return r.reason === "not_found" ? reply.code(404).send({ error: "not_found" }) : reply.code(409).send({ error: "not_live" });
+  });
 
-    const endedAt = new Date();
+  /** Re-queues a failed summary: the meeting goes back to "processing". */
+  app.post("/meetings/:id/reprocess", auth, async (req, reply) => {
+    const params = idParam.safeParse(req.params);
+    if (!params.success) return reply.code(404).send({ error: "not_found" });
     const [m] = await app.db
       .update(meetings)
-      .set({ status: "processing", endedAt, durationS: Math.max(0, Math.round((endedAt.getTime() - current.startedAt.getTime()) / 1000)) })
-      // Guard against a concurrent end: only a still-live row is updated.
-      .where(and(eq(meetings.id, current.id), eq(meetings.status, "live")))
+      .set({ status: "processing" })
+      .where(and(eq(meetings.id, params.data.id), eq(meetings.userId, req.user!.id), eq(meetings.status, "failed")))
       .returning();
-    if (!m) return reply.code(409).send({ error: "not_live" });
-    return { meeting: m };
+    if (m) {
+      app.jobs.enqueue(m.id);
+      return { meeting: m };
+    }
+    const [exists] = await app.db
+      .select({ id: meetings.id })
+      .from(meetings)
+      .where(and(eq(meetings.id, params.data.id), eq(meetings.userId, req.user!.id)));
+    return exists ? reply.code(409).send({ error: "not_failed" }) : reply.code(404).send({ error: "not_found" });
   });
 
   /** LGPD: removes the meeting and, by cascade, its transcript, hints, translations, summary and improvements. */

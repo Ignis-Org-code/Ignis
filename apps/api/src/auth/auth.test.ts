@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq } from "drizzle-orm";
+import { createFakeStt } from "../stt/fake.js";
 import { buildApp } from "../app.js";
 import { openDb, type DbHandle } from "../db/client.js";
 import { migrateUp } from "../db/migrate.js";
@@ -44,7 +45,12 @@ describe("auth routes", () => {
     handle = await openDb({});
     await migrateUp(handle.db);
     await seedSampleData(handle.db);
-    app = await buildApp({ db: handle.db, webOrigin: "http://localhost:5173", auth: { sessionSecret: SECRET, secureCookies: false } });
+    app = await buildApp({
+      db: handle.db,
+      webOrigin: "http://localhost:5173",
+      auth: { sessionSecret: SECRET, secureCookies: false },
+      stt: createFakeStt({ msPerWord: 50 }),
+    });
   });
   afterAll(async () => {
     await app.close();

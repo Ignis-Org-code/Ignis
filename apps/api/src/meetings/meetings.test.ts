@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { eq, inArray } from "drizzle-orm";
+import { createFakeStt } from "../stt/fake.js";
 import { buildApp } from "../app.js";
 import { openDb, type DbHandle } from "../db/client.js";
 import { migrateUp } from "../db/migrate.js";
@@ -25,6 +26,7 @@ describe("meetings routes", () => {
       db: handle.db,
       webOrigin: "http://localhost:5173",
       auth: { sessionSecret: "s".repeat(32), secureCookies: false },
+      stt: createFakeStt({ msPerWord: 50 }),
     });
     ana = cookieOf(await app.inject({ method: "POST", url: "/auth/login", payload: { email: SAMPLE.email, password: SAMPLE.password } }));
     bob = cookieOf(

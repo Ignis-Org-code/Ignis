@@ -29,7 +29,11 @@ const schema = z
     LLM_SMART_MODEL: z.string().min(1).default("claude-sonnet-5-5"),
 
     /** Speech-to-text provider (D-03). "fake" replays a fixed transcript (tests and demo mode). */
-    STT_PROVIDER: z.enum(["fake"]).default("fake"),
+    STT_PROVIDER: z
+      .string()
+      .transform((v) => v.trim().toLowerCase())
+      .pipe(z.enum(["fake", "elevenlabs"], { error: 'must be "fake" or "elevenlabs"' }))
+      .default("fake"),
     STT_API_KEY: z.string().min(1).optional(),
 
     /** Feature flags (MVP section 18). */
@@ -38,6 +42,9 @@ const schema = z
     FEATURE_DEMO_MODE: bool.default(false),
   })
   .superRefine((env, ctx) => {
+    if (env.STT_PROVIDER === "elevenlabs" && !env.STT_API_KEY) {
+      ctx.addIssue({ code: "custom", path: ["STT_API_KEY"], message: 'is required when STT_PROVIDER is "elevenlabs"' });
+    }
     if (env.NODE_ENV === "production" && !env.DATABASE_URL) {
       ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "is required in production" });
     }

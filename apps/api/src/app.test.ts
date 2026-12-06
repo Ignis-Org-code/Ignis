@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { createFakeStt } from "./stt/fake.js";
 import { buildApp } from "./app.js";
 import { openDb, type DbHandle } from "./db/client.js";
 
@@ -12,6 +13,7 @@ describe("GET /health", () => {
       db: handle.db,
       webOrigin: "http://localhost:5173",
       auth: { sessionSecret: "x".repeat(32), secureCookies: false },
+      stt: createFakeStt({ msPerWord: 50 }),
     });
   });
   afterAll(async () => {
