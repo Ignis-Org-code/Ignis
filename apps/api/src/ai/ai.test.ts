@@ -68,11 +68,28 @@ describe("hint service", () => {
     expect(calls[0]).toMatchObject({ prompt: "hint.v1", tier: "fast" });
   });
 
-  it("accepts an empty answer and rejects malformed ones", async () => {
+  it("accepts an empty answer", async () => {
     const empty = createFakeLlm({ "hint.v1": () => ({ suggestions: [] }) });
     expect((await requestHint(empty.llm, { lines, partial: "x", lang: "en" })).suggestions).toEqual([]);
-    const bad = createFakeLlm({ "hint.v1": () => ({ suggestions: [{ suggestion: "a", gloss_pt: "a", confidence: 7 }] }) });
-    await expect(requestHint(bad.llm, { lines, partial: "x", lang: "en" })).rejects.toMatchObject({ code: "invalid_output" });
+  });
+
+  it("retries malformed JSON once, then drops the hint instead of failing", async () => {
+    const good = { suggestions: [{ suggestion: "a", gloss_pt: "a", confidence: 0.9 }] };
+    const badOnce = { suggestions: [{ suggestion: "a", gloss_pt: "a", confidence: 7 }] };
+    let n = 0;
+    const flaky = createFakeLlm({ "hint.v1": () => (n++ === 0 ? badOnce : good) });
+    expect((await requestHint(flaky.llm, { lines, partial: "x", lang: "en" })).suggestions).toHaveLength(1);
+    expect(flaky.calls).toHaveLength(2);
+
+    const bad = createFakeLlm({ "hint.v1": () => badOnce });
+    expect((await requestHint(bad.llm, { lines, partial: "x", lang: "en" })).suggestions).toEqual([]);
+    expect(bad.calls).toHaveLength(2);
+  });
+
+  it("does not retry provider errors and asks for a short timeout", async () => {
+    const down = createFakeLlm({});
+    await expect(requestHint(down.llm, { lines, partial: "x", lang: "en" })).rejects.toMatchObject({ code: "request_failed" });
+    expect(down.calls).toHaveLength(1);
   });
 });
 

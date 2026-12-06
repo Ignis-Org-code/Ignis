@@ -29,6 +29,9 @@ const jsonSchema = {
   additionalProperties: false,
 };
 
+/** Hints are only useful while the person is still stuck (RF-03 targets p95 <= 1.5 s). */
+export const HINT_TIMEOUT_MS = 8000;
+
 export type ContextLine = { speaker: "me" | "others"; text: string };
 
 /** The text the model sees, also stored with the hint. Transcript content: never log it. */
@@ -42,16 +45,32 @@ export async function requestHint(
   args: { lines: ContextLine[]; partial: string; lang: "en" | "pt" },
 ): Promise<{ suggestions: HintSuggestionOut[]; context: string }> {
   const context = buildHintContext(args.lines, args.partial);
-  const out = await llm.json({
-    tier: "fast",
-    prompt: "hint.v1",
-    vars: { language: args.lang === "en" ? "inglês" : "português" },
-    input: context,
-    jsonSchema,
-    schema: hintOutput,
-    maxTokens: 400,
-    effort: "low",
-  });
+  const call = () =>
+    llm.json({
+      tier: "fast",
+      prompt: "hint.v1",
+      vars: { language: args.lang === "en" ? "inglês" : "português" },
+      input: context,
+      jsonSchema,
+      schema: hintOutput,
+      maxTokens: 400,
+      effort: "low",
+      timeoutMs: HINT_TIMEOUT_MS,
+      maxRetries: 0,
+    });
+  // Malformed JSON gets one more try, then the hint is dropped (no suggestion beats a wrong one).
+  // Timeouts and provider errors are not retried: by then the moment has passed.
+  let out: z.infer<typeof hintOutput> = { suggestions: [] };
+  try {
+    out = await call();
+  } catch (err) {
+    if ((err as { code?: string }).code !== "invalid_output") throw err;
+    try {
+      out = await call();
+    } catch (err2) {
+      if ((err2 as { code?: string }).code !== "invalid_output") throw err2;
+    }
+  }
   const suggestions = out.suggestions
     .slice()
     .sort((a, b) => b.confidence - a.confidence)

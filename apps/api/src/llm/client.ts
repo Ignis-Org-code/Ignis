@@ -22,6 +22,9 @@ export type LlmRequest<T> = {
   schema: z.ZodType<T>;
   maxTokens: number;
   effort?: "low" | "medium" | "high";
+  /** Per-call limits. A hint nobody sees within seconds is worthless, so it fails fast instead of using the defaults. */
+  timeoutMs?: number;
+  maxRetries?: number;
 };
 
 export type Llm = {
@@ -65,13 +68,14 @@ export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; sm
         messages: [{ role: "user" as const, content: req.input }],
         output_config: { effort: req.effort ?? "low", format: { type: "json_schema" as const, schema: req.jsonSchema } },
       };
+      const opts2 = { timeout: req.timeoutMs, maxRetries: req.maxRetries };
       let message;
       try {
         // The smart model can decline on a safety classifier; let the API retry on its fallback model.
         message =
           req.tier === "smart"
-            ? await client.beta.messages.create({ ...params, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" })
-            : await client.messages.create(params);
+            ? await client.beta.messages.create({ ...params, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" }, opts2)
+            : await client.messages.create(params, opts2);
       } catch (err) {
         throw new LlmError("request_failed", err instanceof Anthropic.APIError ? err.status : undefined);
       }
