@@ -85,6 +85,29 @@ Rotas protegidas usam `preHandler: app.requireAuth`. Usuário de exemplo (só de
 - Segredos (chave da Anthropic, chave de STT, segredo de sessão, string do banco) ficam **só na API**. O front não lê nenhum deles: o Vite só expõe ao navegador variáveis com prefixo `VITE_`, e nenhum segredo deve usar esse prefixo.
 - `.env` e `.env.*` estão no `.gitignore` (menos os `.env.example`). Em produção, as variáveis vêm do painel do provedor de deploy, não de arquivo.
 
+## Deploy da API (Docker)
+
+A API vai para produção como imagem Docker, definida em `apps/api/Dockerfile`. O build roda **a partir da raiz** do repositório, porque o lockfile e os workspaces ficam lá:
+
+```bash
+docker build -f apps/api/Dockerfile -t ignis-api .
+docker run --rm -e DATABASE_URL=... -e SESSION_SECRET=... ignis-api node dist/db/cli.js up   # migrações
+docker run -p 3000:3000 -e DATABASE_URL=... -e SESSION_SECRET=... ignis-api                  # servidor
+```
+
+A imagem já define `NODE_ENV=production`, `HOST=0.0.0.0` e `PORT=3000`. O provedor pode sobrescrever `PORT`. No CI, o job `api-image` constrói a imagem, aplica as migrações num Postgres limpo e confere o `/health`.
+
+**Render** (serviço Web, runtime Docker):
+
+| Campo                  | Valor                                                                                     |
+| ---------------------- | ----------------------------------------------------------------------------------------- |
+| Dockerfile Path        | `apps/api/Dockerfile`                                                                     |
+| Docker Build Context   | `.` (raiz do repositório)                                                                 |
+| Pre-Deploy Command     | `node dist/db/cli.js up` (aplica as migrações antes de cada versão nova subir)            |
+| Health Check Path      | `/health`                                                                                 |
+| Variáveis obrigatórias | `DATABASE_URL`, `SESSION_SECRET` (valor próprio de produção), `WEB_ORIGIN` (URL do front) |
+| Outras                 | `ANTHROPIC_API_KEY` e as demais de `apps/api/.env.example`, quando forem usadas           |
+
 ## Comandos
 
 | Comando                           | O que faz                                |
