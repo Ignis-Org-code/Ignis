@@ -56,8 +56,8 @@ export async function getMeeting(id: string): Promise<MeetingDetail | null> {
   return {
     id: r.meeting.id,
     startedAt: r.meeting.startedAt,
-    // "live" means the person is still in it (or closed the tab): show it as being worked on.
-    status: r.meeting.status === "live" ? "processing" : r.meeting.status,
+    // "live" stays live: either the person is still in it, or the tab closed and the server will end it.
+    status: r.meeting.status,
     durationMin: Math.max(1, Math.round((r.meeting.durationS ?? 0) / 60)),
     transcript: r.segments.map((s) => ({ id: s.id, speaker: s.speaker, text: s.text, startMs: s.startMs })),
     hints: r.hints.flatMap((h) =>
@@ -90,6 +90,9 @@ export async function getMeeting(id: string): Promise<MeetingDetail | null> {
     improvements: r.improvements,
   };
 }
+
+/** POST /meetings/:id/end: ends a meeting that is still "live" (for example after a closed tab). */
+export const endMeetingById = (id: string) => http<{ meeting: { status: string } }>("POST", `/meetings/${id}/end`);
 
 /** POST /meetings/:id/reprocess: re-queues a failed summary. The meeting goes back to "processing". */
 export async function reprocessMeeting(id: string): Promise<MeetingDetail | null> {

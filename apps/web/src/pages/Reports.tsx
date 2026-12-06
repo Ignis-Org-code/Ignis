@@ -13,19 +13,35 @@ export function Reports() {
   const fmt = useLocaleDate();
   const [state, setState] = useState<{ s: "loading" } | { s: "error" } | { s: "ok"; items: MeetingListItem[] }>({ s: "loading" });
   const [deletedNote] = useState(() => justDeleted);
+  const [tick, setTick] = useState(0);
   useEffect(() => {
     justDeleted = false;
     let live = true;
     listMeetings()
       .then((items) => live && setState({ s: "ok", items }))
-      .catch(() => live && setState({ s: "error" }));
+      // Keep what is on screen if a refresh fails; only the first load shows the error.
+      .catch(() => live && setState((cur) => (cur.s === "ok" ? cur : { s: "error" })));
     return () => {
       live = false;
     };
-  }, []);
+  }, [tick]);
+
+  // Meetings still being summarized (or left open) refresh on their own, and the checking stops when none is left.
+  const pending = state.s === "ok" && state.items.some((m) => m.status === "processing" || m.status === "live");
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(() => setTick((n) => n + 1), 5000);
+    return () => clearInterval(timer);
+  }, [pending]);
 
   const statusLabel = (s: MeetingListItem["status"]) =>
-    s === "ready" ? t.meetingStatusReady : s === "failed" ? t.meetingStatusFailed : t.meetingStatusProcessing;
+    s === "ready"
+      ? t.meetingStatusReady
+      : s === "failed"
+        ? t.meetingStatusFailed
+        : s === "live"
+          ? t.meetingStatusLive
+          : t.meetingStatusProcessing;
 
   return (
     <>
@@ -41,9 +57,12 @@ export function Reports() {
         </p>
       )}
       {state.s === "error" && (
-        <p className="error-box" role="alert">
-          {t.reportsLoadFailed}
-        </p>
+        <div className="error-box" role="alert">
+          {t.reportsLoadFailed}{" "}
+          <button type="button" className="link-btn" onClick={() => (setState({ s: "loading" }), setTick((n) => n + 1))}>
+            {t.retry}
+          </button>
+        </div>
       )}
       {state.s === "ok" &&
         (state.items.length === 0 ? (
@@ -74,7 +93,7 @@ export function Reports() {
 export function ReportDetail({ id }: { id: string }) {
   const { t } = useApp();
   const fmt = useLocaleDate();
-  const { load, set, retry } = useMeeting(id);
+  const { load, set, retry, gaveUp, keepWaiting } = useMeeting(id);
 
   const back = (
     <a className="back-link" href={href("reports")}>
@@ -197,7 +216,7 @@ export function ReportDetail({ id }: { id: string }) {
         </section>
       )}
 
-      <MeetingSections m={m} onChange={set} />
+      <MeetingSections m={m} onChange={set} gaveUp={gaveUp} keepWaiting={keepWaiting} />
 
       <DeleteMeeting id={m.id} />
     </>

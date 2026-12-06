@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from "react";
 import { useApp } from "../lib/app-context";
 import { login, signup } from "../lib/api";
-import { ApiError } from "../lib/http";
+import { ApiError, isUnreachable } from "../lib/http";
 import { Wordmark } from "../components/bits";
 import { Prefs } from "../components/Prefs";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function SignIn() {
-  const { t, signIn } = useApp();
+  const { t, signIn, sessionExpired } = useApp();
   const [mode, setMode] = useState<"login" | "signup">("login");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -28,7 +28,17 @@ export function SignIn() {
       signIn({ email: me.email, firstName: me.name?.split(" ")[0] ?? me.email.split("@")[0] ?? "", isAdmin: me.isAdmin });
     } catch (err) {
       const code = err instanceof ApiError ? err.code : "";
-      setError(code === "invalid_credentials" ? t.authBadCredentials : code === "email_in_use" ? t.authEmailTaken : t.authGenericError);
+      setError(
+        err instanceof ApiError && err.status === 429
+          ? t.authTooMany(err.retryAfterS)
+          : isUnreachable(err)
+            ? t.serverUnreachable
+            : code === "invalid_credentials"
+              ? t.authBadCredentials
+              : code === "email_in_use"
+                ? t.authEmailTaken
+                : t.authGenericError,
+      );
       setBusy(false);
     }
   }
@@ -41,6 +51,11 @@ export function SignIn() {
       <section className="auth-card" aria-labelledby="auth-title">
         <form onSubmit={submit} noValidate>
           <h1 id="auth-title">{mode === "login" ? t.authSignInTitle : t.authSignUpTitle}</h1>
+          {sessionExpired && (
+            <p className="notice" role="status">
+              {t.authSessionExpired}
+            </p>
+          )}
 
           {mode === "signup" && (
             <>
