@@ -7,7 +7,16 @@ import { createSessionToken, readSessionToken, SESSION_COOKIE, SESSION_TTL_S } f
 
 export type AuthConfig = { sessionSecret: string; secureCookies: boolean };
 
-export type AuthUser = { id: string; companyId: string; email: string; name: string | null; isAdmin: boolean };
+export type Lang = "en" | "pt";
+export type AuthUser = {
+  id: string;
+  companyId: string;
+  email: string;
+  name: string | null;
+  isAdmin: boolean;
+  nativeLang: Lang;
+  targetLang: Lang;
+};
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -28,7 +37,33 @@ const loginBody = z.object({ email, password: z.string().min(1).max(200) });
 // Compared against when the email is unknown, so "no such user" costs the same as "wrong password".
 const dummyHash = hashPassword("not-a-real-password");
 
-const publicUser = (u: AuthUser) => ({ id: u.id, email: u.email, name: u.name, isAdmin: u.isAdmin });
+const patchBody = z
+  .object({
+    name: z.string().trim().min(1).max(120).nullable(),
+    nativeLang: z.enum(["en", "pt"]),
+    targetLang: z.enum(["en", "pt"]),
+  })
+  .partial()
+  .strict()
+  .refine((b) => Object.keys(b).length > 0, "at least one field is required");
+
+const toAuthUser = (u: AuthUser & { passwordHash?: unknown }): AuthUser => ({
+  id: u.id,
+  companyId: u.companyId,
+  email: u.email,
+  name: u.name,
+  isAdmin: u.isAdmin,
+  nativeLang: u.nativeLang,
+  targetLang: u.targetLang,
+});
+const publicUser = (u: AuthUser) => ({
+  id: u.id,
+  email: u.email,
+  name: u.name,
+  isAdmin: u.isAdmin,
+  nativeLang: u.nativeLang,
+  targetLang: u.targetLang,
+});
 
 export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
   app.decorateRequest("user", null);
@@ -47,7 +82,7 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
     const uid = readSessionToken(req.cookies[SESSION_COOKIE], cfg.sessionSecret);
     if (!uid) return;
     const [row] = await app.db.select().from(users).where(eq(users.id, uid));
-    if (row) req.user = { id: row.id, companyId: row.companyId, email: row.email, name: row.name, isAdmin: row.isAdmin };
+    if (row) req.user = toAuthUser(row);
   });
 
   app.decorate("requireAuth", async (req: FastifyRequest, reply: FastifyReply) => {
@@ -78,7 +113,7 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
     });
 
     setSession(reply, user.id);
-    return reply.code(201).send({ user: { id: user.id, email: user.email, name: user.name, isAdmin: user.isAdmin } });
+    return reply.code(201).send({ user: publicUser(toAuthUser(user)) });
   });
 
   app.post("/auth/login", async (req, reply) => {
@@ -90,7 +125,7 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
     if (!row || !row.passwordHash || !ok) return reply.code(401).send({ error: "invalid_credentials" });
 
     setSession(reply, row.id);
-    return { user: { id: row.id, email: row.email, name: row.name, isAdmin: row.isAdmin } };
+    return { user: publicUser(toAuthUser(row)) };
   });
 
   app.post("/auth/logout", async (_req, reply) => {
@@ -99,4 +134,13 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
   });
 
   app.get("/auth/me", { preHandler: app.requireAuth }, async (req) => ({ user: publicUser(req.user!) }));
+
+  /** Profile and language preferences (RF-01, D-08). Only the fields sent are changed. */
+  app.patch("/auth/me", { preHandler: app.requireAuth }, async (req, reply) => {
+    const body = patchBody.safeParse(req.body);
+    if (!body.success)
+      return reply.code(400).send({ error: "invalid_body", issues: body.error.issues.map((i) => i.path.join(".") + ": " + i.message) });
+    const [row] = await app.db.update(users).set(body.data).where(eq(users.id, req.user!.id)).returning();
+    return { user: publicUser(toAuthUser(row!)) };
+  });
 }

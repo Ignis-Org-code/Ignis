@@ -1,17 +1,37 @@
 import type { FastifyInstance } from "fastify";
-import { and, asc, count, desc, eq } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { endLiveMeeting } from "./service.js";
-import { hints, improvements, meetings, segments, summaries, translations } from "../db/schema.js";
+import { hints, improvements, meetings, meetingStatus, segments, summaries, translations } from "../db/schema.js";
 
 const createBody = z.object({
   // RF-10: capture never starts without explicit consent. Only the literal `true` passes.
   consent: z.literal(true, { error: "consent must be true" }),
   title: z.string().trim().min(1).max(200).optional(),
-  meetingLang: z.enum(["en", "pt"]).default("en"),
+  /** Defaults to the person's target language (#55). */
+  meetingLang: z.enum(["en", "pt"]).optional(),
 });
 
 const idParam = z.object({ id: z.uuid() });
+
+const MAX_PAGE = 100;
+const listQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(MAX_PAGE).default(20),
+  before: z.string().min(1).max(200).optional(),
+  status: z
+    .string()
+    .transform((v) => v.split(",").map((s) => s.trim()))
+    .pipe(z.array(z.enum(meetingStatus.enumValues)).min(1))
+    .optional(),
+});
+
+// The cursor is the (startedAt, id) of the last row of the previous page, base64url-encoded.
+const encodeCursor = (startedAt: Date, id: string) => Buffer.from(`${startedAt.toISOString()}|${id}`).toString("base64url");
+function decodeCursor(raw: string): { startedAt: Date; id: string } | null {
+  const [iso, id] = Buffer.from(raw, "base64url").toString("utf8").split("|");
+  const startedAt = new Date(iso ?? "");
+  return iso && id && z.uuid().safeParse(id).success && !Number.isNaN(startedAt.getTime()) ? { startedAt, id } : null;
+}
 
 /**
  * Every query filters by the signed-in user's id, so someone else's meeting looks exactly like one
@@ -28,12 +48,31 @@ export function registerMeetings(app: FastifyInstance) {
     const now = new Date();
     const [m] = await app.db
       .insert(meetings)
-      .values({ userId: req.user!.id, title: body.data.title ?? null, meetingLang: body.data.meetingLang, startedAt: now, consentAt: now })
+      .values({
+        userId: req.user!.id,
+        title: body.data.title ?? null,
+        meetingLang: body.data.meetingLang ?? req.user!.targetLang,
+        startedAt: now,
+        consentAt: now,
+      })
       .returning();
     return reply.code(201).send({ meeting: m });
   });
 
-  app.get("/meetings", auth, async (req) => {
+  app.get("/meetings", auth, async (req, reply) => {
+    const q = listQuery.safeParse(req.query);
+    if (!q.success)
+      return reply.code(400).send({ error: "invalid_query", issues: q.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`) });
+    const cursor = q.data.before ? decodeCursor(q.data.before) : null;
+    if (q.data.before && !cursor) return reply.code(400).send({ error: "invalid_query", issues: ["before: invalid cursor"] });
+
+    const where = and(
+      eq(meetings.userId, req.user!.id),
+      q.data.status ? inArray(meetings.status, q.data.status) : undefined,
+      cursor
+        ? or(lt(meetings.startedAt, cursor.startedAt), and(eq(meetings.startedAt, cursor.startedAt), lt(meetings.id, cursor.id)))
+        : undefined,
+    );
     const rows = await app.db
       .select({
         id: meetings.id,
@@ -43,14 +82,18 @@ export function registerMeetings(app: FastifyInstance) {
         startedAt: meetings.startedAt,
         endedAt: meetings.endedAt,
         durationS: meetings.durationS,
-        hintCount: count(hints.id),
+        hintCount: sql<number>`count(${hints.id})`.mapWith(Number),
+        stutterCount: sql<number>`count(${hints.id}) filter (where ${hints.triggerType} = 'auto')`.mapWith(Number),
       })
       .from(meetings)
       .leftJoin(hints, eq(hints.meetingId, meetings.id))
-      .where(eq(meetings.userId, req.user!.id))
+      .where(where)
       .groupBy(meetings.id)
-      .orderBy(desc(meetings.startedAt));
-    return { meetings: rows };
+      .orderBy(desc(meetings.startedAt), desc(meetings.id))
+      .limit(q.data.limit + 1);
+    const page = rows.slice(0, q.data.limit);
+    const last = page[page.length - 1];
+    return { meetings: page, nextCursor: rows.length > q.data.limit && last ? encodeCursor(last.startedAt, last.id) : null };
   });
 
   app.get("/meetings/:id", auth, async (req, reply) => {
@@ -71,7 +114,8 @@ export function registerMeetings(app: FastifyInstance) {
     ]);
     // contextSnapshot is the transcript text sent to the model: not part of the response.
     const hintsOut = hintRows.map(({ contextSnapshot: _ctx, ...h }) => h);
-    return { meeting, segments: segs, hints: hintsOut, translations: trans, summary: summary ?? null, improvements: impr };
+    // `metrics` stays null until the speech metrics job exists (#32); the web app already handles null.
+    return { meeting, segments: segs, hints: hintsOut, translations: trans, summary: summary ?? null, improvements: impr, metrics: null };
   });
 
   app.post("/meetings/:id/end", auth, async (req, reply) => {

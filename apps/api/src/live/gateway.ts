@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { requestHint, type ContextLine } from "../ai/hints.js";
 import { detectStutter } from "../ai/stutter.js";
-import { hints, meetings, segments } from "../db/schema.js";
+import { hints, meetings, segments, users } from "../db/schema.js";
 import type { Llm } from "../llm/client.js";
 import { endLiveMeeting } from "../meetings/service.js";
 import type { SttProvider, SttStream } from "../stt/types.js";
@@ -86,6 +86,10 @@ export async function registerLive(
       sockets.get(meeting.id)?.close(4409, "replaced");
       sockets.set(meeting.id, socket);
 
+      // Glosses are written in the person's native language (#55). Read once per socket.
+      const [owner] = await app.db.select({ nativeLang: users.nativeLang }).from(users).where(eq(users.id, user.id));
+      const nativeLang = owner?.nativeLang ?? "pt";
+
       const streams: Partial<Record<Speaker, Promise<SttStream | null>>> = {};
       const utteranceStart: Partial<Record<Speaker, number>> = {};
       const elapsed = () => Date.now() - meeting.startedAt.getTime();
@@ -108,7 +112,7 @@ export async function registerLive(
         try {
           const cutoff = atMs - 60_000;
           const lines = recent.filter((l) => l.endMs >= cutoff);
-          const { suggestions, context } = await requestHint(deps.llm, { lines, partial, lang: meeting.meetingLang });
+          const { suggestions, context } = await requestHint(deps.llm, { lines, partial, lang: meeting.meetingLang, nativeLang });
           let hintId: string | null = null;
           if (suggestions.length) {
             const [row] = await app.db

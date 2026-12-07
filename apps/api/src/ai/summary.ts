@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Llm } from "../llm/client.js";
+import { languageName } from "./hints.js";
 
 // Post-meeting analysis (RF-05, RF-06). Smart model. Two independent calls so one bad answer
 // does not lose the other, and so the improvements only ever see the "me" channel.
@@ -63,13 +64,12 @@ const improvementsJson = {
 };
 
 export type TranscriptLine = { speaker: "me" | "others"; text: string };
-const language = (lang: "en" | "pt") => (lang === "en" ? "inglês" : "português");
 
-export function summarize(llm: Llm, lines: TranscriptLine[], lang: "en" | "pt"): Promise<SummaryOut> {
+export function summarize(llm: Llm, lines: TranscriptLine[], lang: "en" | "pt", nativeLang: "en" | "pt" = "pt"): Promise<SummaryOut> {
   return llm.json({
     tier: "smart",
     prompt: "summary.v1",
-    vars: { language: language(lang) },
+    vars: { language: languageName(lang), native: languageName(nativeLang) },
     input: lines.map((l) => `${l.speaker === "me" ? "Eu" : "Outros"}: ${l.text}`).join("\n"),
     jsonSchema: summaryJson,
     schema: summarySchema,
@@ -79,14 +79,19 @@ export function summarize(llm: Llm, lines: TranscriptLine[], lang: "en" | "pt"):
 }
 
 /** Only the user's own lines go in. Retries once if the model breaks the 3-5 / strength rules. */
-export async function analyzeSpeech(llm: Llm, lines: TranscriptLine[], lang: "en" | "pt"): Promise<ImprovementOut[]> {
+export async function analyzeSpeech(
+  llm: Llm,
+  lines: TranscriptLine[],
+  lang: "en" | "pt",
+  nativeLang: "en" | "pt" = "pt",
+): Promise<ImprovementOut[]> {
   const mine = lines.filter((l) => l.speaker === "me");
   if (mine.length === 0) return [];
   const call = () =>
     llm.json({
       tier: "smart",
       prompt: "improvements.v1",
-      vars: { language: language(lang) },
+      vars: { language: languageName(lang), native: languageName(nativeLang) },
       input: mine.map((l) => l.text).join("\n"),
       jsonSchema: improvementsJson,
       schema: improvementsSchema,

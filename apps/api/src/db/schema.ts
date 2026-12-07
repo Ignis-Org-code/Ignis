@@ -106,7 +106,14 @@ export const segments = pgTable(
 );
 
 /** One suggestion shown in a hint (RF-03). */
-export type HintSuggestion = { suggestion: string; gloss_pt: string; confidence: number };
+export type HintSuggestion = {
+  suggestion: string;
+  /** Short translation in the person's native language. Missing on rows written before `gloss` existed. */
+  gloss?: string;
+  /** Kept for the web app until it reads `gloss`; always equals `gloss`. */
+  gloss_pt: string;
+  confidence: number;
+};
 
 export const hints = pgTable(
   "hints",
