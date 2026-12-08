@@ -158,6 +158,8 @@ export function registerMeetings(app: FastifyInstance) {
       .where(and(eq(meetings.id, params.data.id), eq(meetings.userId, req.user!.id)))
       .returning({ id: meetings.id });
     if (deleted.length === 0) return reply.code(404).send({ error: "not_found" });
+    // A socket still open for this meeting would keep sending audio to a meeting that no longer exists.
+    app.live.close(params.data.id, 4410, "deleted");
     return reply.code(204).send();
   });
 }

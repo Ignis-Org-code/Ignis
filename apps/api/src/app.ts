@@ -46,6 +46,7 @@ export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
     webOrigin: deps.webOrigin,
     llm: deps.llm ?? null,
     autoStutter: deps.features?.autoStutterDetector ?? true,
+    graceMs: (deps.liveGraceSeconds ?? 120) * 1000,
   });
 
   app.get("/health", async (_req, reply) => {

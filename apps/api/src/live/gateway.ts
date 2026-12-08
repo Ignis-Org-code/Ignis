@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gte } from "drizzle-orm";
 import { z } from "zod";
 import { requestHint, type ContextLine } from "../ai/hints.js";
 import { detectStutter } from "../ai/stutter.js";
@@ -20,7 +20,7 @@ import type { SttProvider, SttStream } from "../stt/types.js";
 // Transcript text is never logged: it is the user's private speech.
 
 export type LiveEvent =
-  | { type: "ready"; meetingId: string }
+  | { type: "ready"; meetingId: string; elapsedMs: number; lang: "en" | "pt" }
   | { type: "segment.partial"; speaker: Speaker; text: string }
   | { type: "segment.final"; segment: { id: string; speaker: Speaker; text: string; startMs: number; endMs: number } }
   | { type: "meeting.ended"; status: string }
@@ -36,13 +36,19 @@ const STT_RETRY_MS = 3000;
 
 declare module "fastify" {
   interface FastifyInstance {
-    live: { send(meetingId: string, event: LiveEvent): boolean };
+    live: {
+      send(meetingId: string, event: LiveEvent): boolean;
+      /** Closes the open socket of a meeting, if any. */
+      close(meetingId: string, code: number, reason: string): boolean;
+      /** Ends live meetings that have had no socket for the grace period. `nowMs` is injectable for tests. */
+      sweep(nowMs?: number): Promise<void>;
+    };
   }
 }
 
 export async function registerLive(
   app: FastifyInstance,
-  deps: { stt: SttProvider; webOrigin: string; llm: Llm | null; autoStutter: boolean },
+  deps: { stt: SttProvider; webOrigin: string; llm: Llm | null; autoStutter: boolean; graceMs: number },
 ) {
   const { default: websocket } = await import("@fastify/websocket");
   await app.register(websocket, { options: { maxPayload: MAX_CHUNK_BYTES + 1 } });
@@ -51,6 +57,45 @@ export async function registerLive(
   const sendTo = (ws: WebSocket, event: LiveEvent) => {
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event));
   };
+
+  // A meeting with no socket (tab closed, network gone, server restarted) gets a grace period to come
+  // back; after that it is ended and summarized like a normal end. Times are kept in memory: after a
+  // restart the clock starts again, which only gives people a little more time to reconnect.
+  const orphans = new Map<string, number>();
+  let sweeping = false;
+  const sweep = async (nowMs = Date.now()) => {
+    if (sweeping) return;
+    sweeping = true;
+    try {
+      const live = await app.db.select({ id: meetings.id, userId: meetings.userId }).from(meetings).where(eq(meetings.status, "live"));
+      const liveIds = new Set(live.map((m) => m.id));
+      for (const id of orphans.keys()) if (!liveIds.has(id)) orphans.delete(id);
+      for (const m of live) {
+        if (sockets.has(m.id)) {
+          orphans.delete(m.id);
+          continue;
+        }
+        const since = orphans.get(m.id) ?? nowMs;
+        orphans.set(m.id, since);
+        if (nowMs - since < deps.graceMs) continue;
+        orphans.delete(m.id);
+        const r = await endLiveMeeting(app.db, m.userId, m.id);
+        if (r.ok) {
+          app.jobs.enqueue(m.id);
+          app.log.info({ meetingId: m.id }, "live: ended after the grace period without a connection");
+        }
+      }
+    } catch (err) {
+      app.log.error({ err: (err as Error).name }, "live: sweep failed");
+    } finally {
+      sweeping = false;
+    }
+  };
+  const timer = setInterval(() => void sweep(), Math.min(15_000, Math.max(1000, deps.graceMs / 4)));
+  timer.unref();
+  app.addHook("onReady", async () => void sweep()); // meetings left live by a restart start their grace period now
+  app.addHook("onClose", async () => clearInterval(timer));
+
   app.decorate("live", {
     send(meetingId: string, event: LiveEvent) {
       const ws = sockets.get(meetingId);
@@ -58,6 +103,13 @@ export async function registerLive(
       sendTo(ws, event);
       return true;
     },
+    close(meetingId: string, code: number, reason: string) {
+      const ws = sockets.get(meetingId);
+      if (!ws) return false;
+      ws.close(code, reason);
+      return true;
+    },
+    sweep,
   });
 
   const idParam = z.object({ id: z.uuid() });
@@ -85,6 +137,7 @@ export async function registerLive(
 
       sockets.get(meeting.id)?.close(4409, "replaced");
       sockets.set(meeting.id, socket);
+      orphans.delete(meeting.id);
 
       // Glosses are written in the person's native language (#55). Read once per socket.
       const [owner] = await app.db.select({ nativeLang: users.nativeLang }).from(users).where(eq(users.id, user.id));
@@ -97,6 +150,13 @@ export async function registerLive(
 
       // ---- hints: the sentence in progress on the "me" channel, the last minute of talk, one call at a time
       const recent: Array<ContextLine & { endMs: number }> = [];
+      // After a reconnect the last minute of talk is still in the database: hints keep their context.
+      const rows = await app.db
+        .select({ speaker: segments.speaker, text: segments.text, endMs: segments.endMs })
+        .from(segments)
+        .where(and(eq(segments.meetingId, meeting.id), gte(segments.endMs, Math.max(0, elapsed() - 60_000))))
+        .orderBy(asc(segments.startMs));
+      recent.push(...rows.slice(-60));
       const stuck = { partial: "", changedAtMs: 0, version: 0, firedVersion: -1 };
       let hintInFlight = false;
 
@@ -142,6 +202,26 @@ export async function registerLive(
         }
       }, 200);
 
+      const lastPartial: Partial<Record<Speaker, string>> = {};
+      const saveFinal = (speaker: Speaker, text: string) => {
+        lastPartial[speaker] = undefined;
+        const endMs = elapsed();
+        recent.push({ speaker, text, endMs });
+        if (recent.length > 60) recent.shift();
+        if (speaker === "me") Object.assign(stuck, { partial: "", version: stuck.version + 1 });
+        const startMs = Math.min(utteranceStart[speaker] ?? endMs, endMs);
+        utteranceStart[speaker] = undefined;
+        void app.db
+          .insert(segments)
+          .values({ meetingId: meeting.id, speaker, text, lang: meeting.meetingLang, startMs, endMs })
+          .returning({ id: segments.id })
+          .then(([row]) => sendTo(socket, { type: "segment.final", segment: { id: row!.id, speaker, text, startMs, endMs } }))
+          .catch((err: unknown) => {
+            app.log.error({ err: (err as Error).name, meetingId: meeting.id }, "live: could not save segment");
+            sendTo(socket, { type: "error", code: "segment_not_saved" });
+          });
+      };
+
       const sttDown: Partial<Record<Speaker, { until: number }>> = {};
       const openStream = (speaker: Speaker): Promise<SttStream | null> => {
         // A failed channel stays down (forever for a bad key, a few seconds otherwise) instead of
@@ -154,30 +234,21 @@ export async function registerLive(
             {
               onPartial(text) {
                 utteranceStart[speaker] ??= elapsed();
+                lastPartial[speaker] = text;
                 if (speaker === "me" && text !== stuck.partial)
                   Object.assign(stuck, { partial: text, changedAtMs: Date.now(), version: stuck.version + 1 });
                 sendTo(socket, { type: "segment.partial", speaker, text });
               },
-              onFinal(text) {
-                const endMs = elapsed();
-                recent.push({ speaker, text, endMs });
-                if (recent.length > 60) recent.shift();
-                if (speaker === "me") Object.assign(stuck, { partial: "", version: stuck.version + 1 });
-                const startMs = Math.min(utteranceStart[speaker] ?? endMs, endMs);
-                utteranceStart[speaker] = undefined;
-                void app.db
-                  .insert(segments)
-                  .values({ meetingId: meeting.id, speaker, text, lang: meeting.meetingLang, startMs, endMs })
-                  .returning({ id: segments.id })
-                  .then(([row]) => sendTo(socket, { type: "segment.final", segment: { id: row!.id, speaker, text, startMs, endMs } }))
-                  .catch((err: unknown) => {
-                    app.log.error({ err: (err as Error).name, meetingId: meeting.id }, "live: could not save segment");
-                    sendTo(socket, { type: "error", code: "segment_not_saved" });
-                  });
-              },
+              onFinal: (text) => saveFinal(speaker, text),
               onError(reason) {
-                app.log.warn({ meetingId: meeting.id, speaker, reason }, "live: stt failed");
                 streams[speaker] = undefined;
+                if (reason === "session_time_limit_exceeded") {
+                  // The provider caps session length. Keep what was being said and reopen on the next audio frame.
+                  const unfinished = lastPartial[speaker];
+                  if (unfinished) saveFinal(speaker, unfinished);
+                  return;
+                }
+                app.log.warn({ meetingId: meeting.id, speaker, reason }, "live: stt failed");
                 sttDown[speaker] = { until: PERMANENT_STT_ERRORS.has(reason) ? Infinity : Date.now() + STT_RETRY_MS };
                 sendTo(socket, { type: "error", code: `stt_${reason}` });
               },
@@ -234,11 +305,15 @@ export async function registerLive(
 
       socket.on("close", () => {
         clearInterval(watcher);
-        if (sockets.get(meeting.id) === socket) sockets.delete(meeting.id);
+        if (sockets.get(meeting.id) === socket) {
+          sockets.delete(meeting.id);
+          // Closed without meeting.end: the grace period for coming back starts now.
+          if (!ended) orphans.set(meeting.id, Date.now());
+        }
         void closeStreams();
       });
 
-      sendTo(socket, { type: "ready", meetingId: meeting.id });
+      sendTo(socket, { type: "ready", meetingId: meeting.id, elapsedMs: elapsed(), lang: meeting.meetingLang });
     },
   );
 }

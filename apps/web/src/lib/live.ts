@@ -3,12 +3,17 @@
 //
 // Wire format (see apps/api/src/live/gateway.ts):
 //   up   binary [channel 0 = me | 1 = others][PCM s16le mono 16 kHz]   text {"type":"meeting.end"|"hint.request"|"hint.accept"}
-//   down segment.partial, segment.final, hint.started, hint.result, meeting.ended, error
+//   down ready, segment.partial, segment.final, hint.started, hint.result, meeting.ended, error
+//
+// If the connection drops the meeting carries on: the socket comes back by itself (socket-link.ts)
+// and audio said while it was down is dropped, not queued.
+import { CaptureError, createSilenceWatch, micErrorCode } from "./capture";
 import { http } from "./http";
-import { setMeeting, updateMeeting, type LiveHint } from "./ignis";
+import { pushToast, setMeeting, updateMeeting, type LiveHint } from "./ignis";
+import { createLink, type Link, type LinkState } from "./socket-link";
 
 type Event =
-  | { type: "ready" }
+  | { type: "ready"; elapsedMs?: number }
   | { type: "segment.partial"; speaker: "me" | "others"; text: string }
   | { type: "segment.final"; segment: { id: string; speaker: "me" | "others"; text: string; startMs: number } }
   | { type: "hint.started" }
@@ -21,11 +26,41 @@ type Event =
   | { type: "error"; code: string };
 
 type Capture = { stop: () => void };
-let socket: WebSocket | null = null;
-let captures: Capture[] = [];
+let link: Link | null = null;
+let mic: Capture | null = null;
+let tab: Capture | null = null;
 let ctx: AudioContext | null = null;
 let onEnded: ((meetingId: string) => void) | null = null;
+let onGone: (() => void) | null = null;
 let currentId: string | null = null;
+let everOpened = false;
+
+const MIC_KEY = "ignis.mic";
+/** The microphone the person chose last time ("" = the browser's default). */
+export const preferredMic = () => {
+  try {
+    return localStorage.getItem(MIC_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
+export const setPreferredMic = (id: string) => {
+  try {
+    if (id) localStorage.setItem(MIC_KEY, id);
+    else localStorage.removeItem(MIC_KEY);
+  } catch {
+    /* storage unavailable: the choice lasts until the page closes */
+  }
+};
+/** Microphones the browser lists. Names stay empty until the person has allowed the microphone once. */
+export async function listMics(): Promise<{ id: string; label: string }[]> {
+  try {
+    const all = await navigator.mediaDevices.enumerateDevices();
+    return all.filter((d) => d.kind === "audioinput" && d.deviceId).map((d) => ({ id: d.deviceId, label: d.label }));
+  } catch {
+    return [];
+  }
+}
 
 export type StartOptions = {
   language: "en" | "pt";
@@ -35,50 +70,117 @@ export type StartOptions = {
    */
   tabAudio?: Promise<MediaStream | null>;
   onEnded: (meetingId: string) => void;
+  /** The meeting cannot continue (deleted, or no longer live): leave the room. */
+  onGone?: () => void;
 };
+
+async function openMic(): Promise<MediaStream> {
+  const base = { echoCancellation: true, noiseSuppression: true };
+  const wanted = preferredMic();
+  try {
+    return await navigator.mediaDevices.getUserMedia({ audio: wanted ? { ...base, deviceId: { exact: wanted } } : base });
+  } catch (err) {
+    // The remembered microphone is gone (unplugged): fall back to the default one.
+    if (wanted && (err as { name?: string }).name === "OverconstrainedError") {
+      setPreferredMic("");
+      return openMic();
+    }
+    throw new CaptureError(micErrorCode(err));
+  }
+}
 
 /** Creates the meeting (with consent), opens the microphone and the socket. Must run from a click. */
 export async function startLiveMeeting(opts: StartOptions): Promise<void> {
-  if (socket) return;
+  if (link) return;
   onEnded = opts.onEnded;
-  const { meeting } = await http<{ meeting: { id: string } }>("POST", "/meetings", { consent: true, meetingLang: opts.language });
-  currentId = meeting.id;
-  setMeeting({
-    id: meeting.id,
-    startedAt: Date.now(),
-    hints: [],
-    finding: false,
-    segments: [],
-    partial: {},
-    phase: "connecting",
-    error: null,
-  });
+  onGone = opts.onGone ?? null;
+  everOpened = false;
 
+  // Open the microphone first: if it is blocked or missing there is no point creating a meeting.
+  let micStream: MediaStream;
   try {
-    const tabStream = opts.tabAudio ? await opts.tabAudio : null;
-    if (opts.tabAudio && !tabStream) updateMeeting((m) => ({ ...m, error: "tab_audio_missing" }));
-    const micStream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    ctx = new AudioContext();
-    await ctx.resume(); // created after awaits, so the browser may have left it suspended
-    await ctx.audioWorklet.addModule(`${import.meta.env.BASE_URL}pcm-worklet.js`);
-
-    const ws = openSocket(meeting.id);
-    socket = ws;
-    await new Promise<void>((resolve, reject) => {
-      ws.addEventListener("open", () => resolve(), { once: true });
-      ws.addEventListener("error", () => reject(new Error("socket")), { once: true });
+    micStream = await openMic();
+  } catch (err) {
+    void opts.tabAudio?.then((s) => s?.getTracks().forEach((t) => t.stop()));
+    throw err;
+  }
+  let created: string | null = null;
+  try {
+    const { meeting } = await http<{ meeting: { id: string } }>("POST", "/meetings", { consent: true, meetingLang: opts.language });
+    created = currentId = meeting.id;
+    setMeeting({
+      id: meeting.id,
+      startedAt: Date.now(),
+      hints: [],
+      finding: false,
+      segments: [],
+      partial: {},
+      phase: "connecting",
+      error: null,
     });
 
-    captures.push(pipe(ctx, micStream, 0, ws));
-    if (tabStream) captures.push(pipe(ctx, tabStream, 1, ws));
+    const tabStream = opts.tabAudio ? await opts.tabAudio : null;
+    if (opts.tabAudio && !tabStream) updateMeeting((m) => ({ ...m, error: "tab_audio_missing" }));
+
+    ctx = new AudioContext();
+    await ctx.resume(); // created after awaits, so the browser may have left it suspended
+    ctx.addEventListener("statechange", onContextState);
+    try {
+      await ctx.audioWorklet.addModule(`${import.meta.env.BASE_URL}pcm-worklet.js`);
+    } catch {
+      throw new CaptureError("audio_failed");
+    }
+
+    link = createLink({ url: () => socketUrl(meeting.id), onMessage: onMessage(meeting.id), onState: onLinkState(meeting.id) });
+    await link.start();
+
+    mic = pipe(micStream, 0);
+    if (tabStream) tab = pipe(tabStream, 1);
     updateMeeting((m) => ({ ...m, phase: "live" }));
   } catch (err) {
+    micStream.getTracks().forEach((t) => t.stop());
     teardown();
     setMeeting(null);
     // Nothing was captured: remove the empty meeting so it does not clutter the list.
-    void http("DELETE", `/meetings/${meeting.id}`).catch(() => {});
+    if (created) void http("DELETE", `/meetings/${created}`).catch(() => {});
     throw err;
   }
+}
+
+function socketUrl(meetingId: string) {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  return `${proto}://${location.host}/api/ws/meetings/${meetingId}`;
+}
+
+function onContextState() {
+  if (!ctx) return;
+  if (ctx.state === "suspended" || ctx.state === "interrupted") {
+    updateMeeting((m) => ({ ...m, error: "audio_suspended" }));
+    void ctx.resume().catch(() => {});
+  } else updateMeeting((m) => (m.error === "audio_suspended" ? { ...m, error: null } : m));
+}
+
+function onLinkState(meetingId: string) {
+  return (state: LinkState) => {
+    if (state === "open" && everOpened) updateMeeting((m) => (m.phase === "ending" ? m : { ...m, phase: "live", error: null }));
+    if (state === "open") everOpened = true;
+    if (state === "reconnecting") updateMeeting((m) => (m.phase === "ending" ? m : { ...m, phase: "reconnecting" }));
+    if (state === "lost") updateMeeting((m) => ({ ...m, phase: m.phase === "ending" ? "ending" : "lost", error: "connection_lost" }));
+    if (state === "rejected") {
+      // 4404/4409/4410: the meeting is gone or already closed. If we were ending it, that is the end.
+      let ending = false;
+      updateMeeting((m) => ((ending = m.phase === "ending"), m));
+      const ended = onEnded;
+      const gone = onGone;
+      teardown();
+      setMeeting(null);
+      if (ending) ended?.(meetingId);
+      else {
+        pushToast({ key: "liveGone" });
+        gone?.();
+      }
+    }
+  };
 }
 
 export async function grabTabAudio(): Promise<MediaStream | null> {
@@ -92,29 +194,44 @@ export async function grabTabAudio(): Promise<MediaStream | null> {
   }
 }
 
-function openSocket(meetingId: string): WebSocket {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  const ws = new WebSocket(`${proto}://${location.host}/api/ws/meetings/${meetingId}`);
-  ws.binaryType = "arraybuffer";
-  ws.addEventListener("message", (e) => {
-    if (typeof e.data !== "string") return;
+/** The person stopped sharing the tab and wants it back. Must run from a click. */
+export async function shareTabAgain() {
+  const stream = await grabTabAudio();
+  if (!stream || !ctx || !link) return;
+  tab?.stop();
+  tab = pipe(stream, 1);
+  updateMeeting((m) => (m.error === "tab_ended" || m.error === "tab_audio_missing" ? { ...m, error: null } : m));
+}
+
+/** The microphone stopped mid-meeting (headset unplugged): open it again without ending the meeting. */
+export async function reopenMic() {
+  if (!ctx || !link) return;
+  try {
+    const stream = await openMic();
+    mic?.stop();
+    mic = pipe(stream, 0);
+    updateMeeting((m) => (m.error === "mic_lost" || m.error === "mic_silent" ? { ...m, error: null } : m));
+  } catch (err) {
+    updateMeeting((m) => ({ ...m, error: err instanceof CaptureError ? err.code : "audio_failed" }));
+  }
+}
+
+function onMessage(meetingId: string) {
+  return (data: string) => {
     try {
-      handle(JSON.parse(e.data) as Event, meetingId);
+      handle(JSON.parse(data) as Event, meetingId);
     } catch {
       /* ignore a frame we do not understand */
     }
-  });
-  ws.addEventListener("close", () => {
-    if (socket === ws) {
-      // Dropped without the person ending it.
-      updateMeeting((m) => (m.phase === "ending" ? m : { ...m, error: "connection_lost" }));
-    }
-  });
-  return ws;
+  };
 }
 
 function handle(ev: Event, meetingId: string) {
   switch (ev.type) {
+    case "ready":
+      // After a reconnect the server says how far into the meeting we are, so the clock stays right.
+      if (typeof ev.elapsedMs === "number") updateMeeting((m) => ({ ...m, startedAt: Date.now() - ev.elapsedMs! }));
+      break;
     case "segment.partial":
       updateMeeting((m) => ({ ...m, partial: { ...m.partial, [ev.speaker]: ev.text } }));
       break;
@@ -158,60 +275,78 @@ function handle(ev: Event, meetingId: string) {
   }
 }
 
-function pipe(audio: AudioContext, stream: MediaStream, channel: 0 | 1, ws: WebSocket): Capture {
+/** Feeds one audio source into the socket on its channel. Frames are dropped while the link is down. */
+function pipe(stream: MediaStream, channel: 0 | 1): Capture {
+  const audio = ctx!;
   const src = audio.createMediaStreamSource(stream);
   const node = new AudioWorkletNode(audio, "pcm-downsampler");
+  const silence = channel === 0 ? createSilenceWatch() : null;
   node.port.onmessage = (e: MessageEvent<ArrayBuffer>) => {
-    if (ws.readyState !== WebSocket.OPEN || ws.bufferedAmount > 1_000_000) return; // drop rather than lag behind
+    if (silence) {
+      const quiet = silence.feed(new Int16Array(e.data), Date.now());
+      if (quiet === true) updateMeeting((m) => (m.error ? m : { ...m, error: "mic_silent" }));
+      if (quiet === false) updateMeeting((m) => (m.error === "mic_silent" ? { ...m, error: null } : m));
+    }
+    if (!link?.isOpen() || link.buffered() > 1_000_000) return; // drop rather than lag behind
     const frame = new Uint8Array(1 + e.data.byteLength);
     frame[0] = channel;
     frame.set(new Uint8Array(e.data), 1);
-    ws.send(frame);
+    link.send(frame);
   };
   // Some browsers only run a worklet node that reaches the destination. A zero-gain stage makes it
   // reach it without playing anything back.
-  const mute = audio.createGain();
-  mute.gain.value = 0;
+  const gain = audio.createGain();
+  gain.gain.value = 0;
   src.connect(node);
-  node.connect(mute).connect(audio.destination);
+  node.connect(gain).connect(audio.destination);
+
+  let stopped = false;
+  const track = stream.getAudioTracks()[0];
+  track?.addEventListener("ended", () => {
+    if (stopped) return;
+    updateMeeting((m) => ({ ...m, error: channel === 0 ? "mic_lost" : "tab_ended" }));
+  });
   return {
     stop() {
+      stopped = true;
       src.disconnect();
       node.disconnect();
-      mute.disconnect();
+      gain.disconnect();
       stream.getTracks().forEach((t) => t.stop());
     },
   };
 }
 
 function teardown() {
-  captures.forEach((c) => c.stop());
-  captures = [];
+  mic?.stop();
+  tab?.stop();
+  mic = tab = null;
+  ctx?.removeEventListener("statechange", onContextState);
   void ctx?.close();
   ctx = null;
-  const ws = socket;
-  socket = null;
-  if (ws && ws.readyState <= WebSocket.OPEN) ws.close();
+  link?.close();
+  link = null;
 }
 
 /** The person asked for a word (manual hint). */
 export function askForHint() {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "hint.request" }));
+  link?.send(JSON.stringify({ type: "hint.request" }));
 }
 
 /** The person used a suggestion. */
 export function acceptHint(hintId: string) {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "hint.accept", hintId }));
+  link?.send(JSON.stringify({ type: "hint.accept", hintId }));
 }
 
 /** Stops listening and asks the server to close the meeting and queue the summary. */
 export function endMeeting() {
-  captures.forEach((c) => c.stop()); // stop sending audio now, the server flushes what it has
-  captures = [];
+  mic?.stop(); // stop sending audio now, the server flushes what it has
+  tab?.stop();
+  mic = tab = null;
   updateMeeting((m) => ({ ...m, phase: "ending" }));
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "meeting.end" }));
+  if (link?.isOpen()) link.send(JSON.stringify({ type: "meeting.end" }));
   else {
-    // Socket already gone: close the meeting over HTTP and leave.
+    // No connection to say it on: close the meeting over HTTP and leave.
     const id = currentId;
     teardown();
     setMeeting(null);

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { fetchMe, logout } from "./api";
+import { setUnauthorizedHandler } from "./http";
 import { dictionaries, type Lang, type T } from "./i18n";
 
 export type Theme = "dark" | "light";
@@ -18,7 +19,9 @@ type AppState = {
   t: T;
   session: Session | null;
   signIn: (s: Session) => void;
-  signOut: () => void;
+  signOut: () => Promise<void>;
+  /** The cookie stopped working while the person was signed in (shown once on the sign-in screen). */
+  sessionExpired: boolean;
   /** Meetings deleted in this browser. Preview only: the backend will simply stop returning them. */
   deletedMeetings: string[];
   markMeetingDeleted: (id: string) => void;
@@ -72,14 +75,31 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const toggleTheme = useCallback(() => setTheme((t) => (t === "dark" ? "light" : "dark")), []);
   const setLang = useCallback((l: Lang) => setLangState(l), []);
+  const [sessionExpired, setExpired] = useState(false);
   const signIn = useCallback((s: Session) => {
+    setExpired(false);
     setSession(s);
     save("ignis.session", s);
   }, []);
-  const signOut = useCallback(() => {
-    void logout().catch(() => {});
+  // Waits for the server so the cookie is really gone, but signs out here even if it cannot answer.
+  const signOut = useCallback(async () => {
+    try {
+      await logout();
+    } catch {
+      /* the local state is cleared anyway */
+    }
     setSession(null);
     save("ignis.session", null);
+  }, []);
+
+  // Any request that finds the session expired drops the person on the sign-in screen with a notice.
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      setSession(null);
+      save("ignis.session", null);
+      setExpired(true);
+    });
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   // The cookie is the truth: a stored session without a valid cookie is dropped at start-up.
@@ -90,13 +110,26 @@ export function AppProvider({ children }: { children: ReactNode }) {
         if (me) return;
         setSession(null);
         save("ignis.session", null);
+        setExpired(true);
       })
       .catch(() => {}); // API unreachable: keep the screen, requests will fail visibly
   }, []);
 
   const value = useMemo<AppState>(
-    () => ({ theme, toggleTheme, lang, setLang, t: dictionaries[lang], session, signIn, signOut, deletedMeetings, markMeetingDeleted }),
-    [theme, toggleTheme, lang, setLang, session, signIn, signOut, deletedMeetings, markMeetingDeleted],
+    () => ({
+      theme,
+      toggleTheme,
+      lang,
+      setLang,
+      t: dictionaries[lang],
+      session,
+      signIn,
+      signOut,
+      sessionExpired,
+      deletedMeetings,
+      markMeetingDeleted,
+    }),
+    [theme, toggleTheme, lang, setLang, session, signIn, signOut, sessionExpired, deletedMeetings, markMeetingDeleted],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

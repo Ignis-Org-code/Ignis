@@ -5,6 +5,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useApp } from "../lib/app-context";
 import { useIgnis, type LiveMeeting } from "../lib/ignis";
+import { liveErrorText } from "../lib/live-errors";
 import { askForHint, endMeeting } from "../lib/live";
 import { FlameMark, type FlameState } from "./IgnisPresence";
 
@@ -148,7 +149,7 @@ function LiveCard({ m, onTop }: { m: LiveMeeting; onTop: boolean }) {
       <header className="live-head">
         <FlameMark state={flame} size={16} />
         <p className="live-state" role="status" aria-live="polite">
-          {m.finding ? t.thinkingHint : t.liveListening}
+          {m.phase === "reconnecting" ? t.liveReconnecting : m.phase === "lost" ? t.liveLost : m.finding ? t.thinkingHint : t.liveListening}
         </p>
         <time className="live-time">{clock(now - m.startedAt)}</time>
         {pinnable && (
@@ -183,6 +184,11 @@ function LiveCard({ m, onTop }: { m: LiveMeeting; onTop: boolean }) {
         )}
       </div>
 
+      {m.error && m.error !== "hints_unavailable" && (
+        <p className="live-note" role="alert">
+          {liveErrorText(t, m.error)}
+        </p>
+      )}
       {!onTop && !canKeepOnTop() && <p className="live-note">{t.keepOnTopUnsupported}</p>}
     </section>
   );

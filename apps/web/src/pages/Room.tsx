@@ -1,9 +1,13 @@
 // Join a room: starts Ignis for a meeting. The live card opens on top of the call and the words
 // show up here as they are said.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useApp } from "../lib/app-context";
 import { useIgnis, type LiveMeeting } from "../lib/ignis";
-import { endMeeting, grabTabAudio, startLiveMeeting } from "../lib/live";
+import { watchMeeting } from "../lib/watch";
+import { CaptureError } from "../lib/capture";
+import { liveErrorText } from "../lib/live-errors";
+import { isUnreachable } from "../lib/http";
+import { endMeeting, grabTabAudio, listMics, preferredMic, reopenMic, setPreferredMic, shareTabAgain, startLiveMeeting } from "../lib/live";
 import { go } from "../lib/router";
 import { canKeepOnTop, keepCardOnTop } from "../components/LiveCard";
 import { PageHead } from "../components/bits";
@@ -15,18 +19,23 @@ export function Room() {
   const [shareTab, setShareTab] = useState(false);
   const [language, setLanguage] = useState<"en" | "pt">("en");
   const [busy, setBusy] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [mics, setMics] = useState<{ id: string; label: string }[]>([]);
+  const [micId, setMicId] = useState(preferredMic);
+  useEffect(() => {
+    void listMics().then(setMics);
+  }, []);
 
   async function start() {
     setBusy(true);
-    setFailed(false);
+    setFailed(null);
     // Both prompts need this click, so start them synchronously, before any await.
     const tabAudio = shareTab ? grabTabAudio() : undefined;
     void keepCardOnTop();
     try {
-      await startLiveMeeting({ language, tabAudio, onEnded: (id) => go(`reports/${id}`) });
-    } catch {
-      setFailed(true);
+      await startLiveMeeting({ language, tabAudio, onEnded: (id) => (watchMeeting(id), go(`reports/${id}`)), onGone: () => go("reports") });
+    } catch (err) {
+      setFailed(err instanceof CaptureError ? err.code : isUnreachable(err) ? "unreachable" : "start_failed");
     } finally {
       setBusy(false);
     }
@@ -56,12 +65,31 @@ export function Room() {
               <option value="en">{t.roomLangEn}</option>
               <option value="pt">{t.roomLangPt}</option>
             </select>
+            <label className="field-label" htmlFor="mic">
+              {t.roomMic}
+            </label>
+            <select
+              id="mic"
+              className="input"
+              value={micId}
+              onChange={(e) => {
+                setMicId(e.target.value);
+                setPreferredMic(e.target.value);
+              }}
+            >
+              <option value="">{t.roomMicDefault}</option>
+              {mics.map((m, i) => (
+                <option key={m.id} value={m.id}>
+                  {m.label || `${t.roomMic} ${i + 1}`}
+                </option>
+              ))}
+            </select>
             <button type="button" className="btn primary small-btn room-start" disabled={!consent || busy} onClick={start}>
               {t.startMeeting}
             </button>
             {failed && (
               <p className="error-box" role="alert">
-                {t.roomStartFailed}
+                {startErrorText(t, failed)}
               </p>
             )}
           </>
@@ -78,16 +106,44 @@ export function Room() {
   );
 }
 
-const errorText = (t: ReturnType<typeof useApp>["t"], code: string) =>
-  code === "tab_audio_missing"
-    ? t.liveTabAudioMissing
-    : code === "connection_lost"
-      ? t.liveConnectionLost
-      : code === "hints_unavailable"
-        ? t.liveHintsUnavailable
-        : code.startsWith("stt_")
-          ? t.liveSttFailed
-          : t.liveGenericError;
+type Tr = ReturnType<typeof useApp>["t"];
+
+const startErrorText = (t: Tr, code: string) =>
+  code === "mic_denied"
+    ? t.captureMicDenied
+    : code === "mic_missing"
+      ? t.captureMicMissing
+      : code === "mic_busy"
+        ? t.captureMicBusy
+        : code === "audio_failed"
+          ? t.audioFailed
+          : code === "unreachable"
+            ? t.serverUnreachable
+            : t.roomStartFailed;
+
+/** What the person can do about a problem, when there is something. */
+function ErrorAction({ code }: { code: string }) {
+  const { t } = useApp();
+  if (code === "mic_lost" || code === "mic_silent")
+    return (
+      <button type="button" className="btn small-btn" onClick={() => void reopenMic()}>
+        {t.captureMicReopen}
+      </button>
+    );
+  if (code === "tab_ended" || code === "tab_audio_missing")
+    return (
+      <button type="button" className="btn small-btn" onClick={() => void shareTabAgain()}>
+        {t.tabShareAgain}
+      </button>
+    );
+  if (code === "connection_lost")
+    return (
+      <button type="button" className="btn small-btn" onClick={endMeeting}>
+        {t.liveEndAndReport}
+      </button>
+    );
+  return null;
+}
 
 function LiveTranscript({ m }: { m: LiveMeeting }) {
   const { t } = useApp();
@@ -98,10 +154,15 @@ function LiveTranscript({ m }: { m: LiveMeeting }) {
       <h2 id="live-tr-h" className="panel-title">
         {t.liveTranscript}
       </h2>
-      {m.error && (
-        <p className="error-box" role="alert">
-          {errorText(t, m.error)}
+      {m.phase === "reconnecting" && (
+        <p className="notice" role="status">
+          {t.liveReconnecting}
         </p>
+      )}
+      {m.error && (
+        <div className="error-box" role="alert">
+          {liveErrorText(t, m.error)} <ErrorAction code={m.error} />
+        </div>
       )}
       {m.segments.length === 0 && partials.length === 0 ? (
         <p className="muted small">{t.liveNothingYet}</p>
