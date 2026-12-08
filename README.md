@@ -71,7 +71,7 @@ Rotas protegidas usam `preHandler: app.requireAuth`. Usuário de exemplo (só de
 
 ### Reunião ao vivo, hints e resumo
 
-- **Socket:** `GET /ws/meetings/:id` (cookie de sessão, `Origin` igual ao `WEB_ORIGIN`). O front manda áudio PCM 16 kHz em frames binários (`[canal: 0 = eu, 1 = outros][PCM]`) e `{"type":"meeting.end"|"hint.request"|"hint.accept"}`; recebe `segment.partial`, `segment.final`, `hint.started`, `hint.result`, `meeting.ended` e `error`. Cada fala final é salva em `segments`.
+- **Socket:** `GET /ws/meetings/:id` (`Origin` igual ao `WEB_ORIGIN`; autenticação por cookie de sessão ou, em produção, por ticket de uso único em `?token=`: veja "Vercel + Render"). O front manda áudio PCM 16 kHz em frames binários (`[canal: 0 = eu, 1 = outros][PCM]`) e `{"type":"meeting.end"|"hint.request"|"hint.accept"}`; recebe `segment.partial`, `segment.final`, `hint.started`, `hint.result`, `meeting.ended` e `error`. Cada fala final é salva em `segments`.
 - **STT:** `STT_PROVIDER=elevenlabs` (Scribe v2 Realtime, uma conexão por canal) com `STT_API_KEY` (a chave secreta `sk_…`). `fake` repete uma transcrição fixa, sem rede.
 - **Hints:** o detector (`ai/stutter.ts`: pausa ≥ 1,2 s no meio da frase ou preenchimento + silêncio ≥ 0,8 s) ou `hint.request` chamam o modelo rápido com o último minuto de conversa. Sem `ANTHROPIC_API_KEY`, os hints ficam desligados.
 - **Resumo e melhorias:** ao encerrar, um job em processo (`ai/jobs.ts`) chama o modelo mais capaz e leva a reunião para `ready` ou `failed`. Reuniões presas em `processing` por um restart são reenfileiradas no boot. `POST /meetings/:id/reprocess` tenta de novo as que falharam.
@@ -108,14 +108,28 @@ A imagem já define `NODE_ENV=production`, `HOST=0.0.0.0` e `PORT=3000`. O prove
 
 **Render** (serviço Web, runtime Docker):
 
-| Campo                  | Valor                                                                                     |
-| ---------------------- | ----------------------------------------------------------------------------------------- |
-| Dockerfile Path        | `apps/api/Dockerfile`                                                                     |
-| Docker Build Context   | `.` (raiz do repositório)                                                                 |
-| Pre-Deploy Command     | `node dist/db/cli.js up` (aplica as migrações antes de cada versão nova subir)            |
-| Health Check Path      | `/health`                                                                                 |
-| Variáveis obrigatórias | `DATABASE_URL`, `SESSION_SECRET` (valor próprio de produção), `WEB_ORIGIN` (URL do front) |
-| Outras                 | `ANTHROPIC_API_KEY` e as demais de `apps/api/.env.example`, quando forem usadas           |
+| Campo                  | Valor                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| Dockerfile Path        | `apps/api/Dockerfile`                                                                                     |
+| Docker Build Context   | `.` (raiz do repositório)                                                                                 |
+| Pre-Deploy Command     | `node dist/db/cli.js up` (aplica as migrações antes de cada versão nova subir)                            |
+| Health Check Path      | `/health`                                                                                                 |
+| Variáveis obrigatórias | `DATABASE_URL`, `SESSION_SECRET` (valor próprio de produção), `WEB_ORIGIN` (URL do front)                 |
+| Plano gratuito         | `MIGRATE_ON_START=true` (o plano gratuito não tem Pre-Deploy Command; a API aplica as migrações ao subir) |
+| Recomendada            | `TRUST_PROXY=true` (a API fica atrás do proxy da Render)                                                  |
+| Outras                 | `ANTHROPIC_API_KEY` e as demais de `apps/api/.env.example`, quando forem usadas                           |
+
+### Vercel + Render (sem domínio próprio)
+
+O front fica na Vercel e a API na Render, cada um na sua URL padrão (`*.vercel.app`, `*.onrender.com`).
+
+- **HTTP:** o front chama `/api/...` no próprio endereço e a Vercel repassa à Render, tirando o prefixo (rewrite em `apps/web/vercel.json`, issue #76). O cookie de sessão fica no endereço do front e o HTTP não precisa de CORS.
+- **WebSocket:** vai direto à Render, onde o cookie não chega. Antes de cada conexão o front pede um ticket com `POST /meetings/:id/ws-token` (autenticado) e abre `wss://<api>/ws/meetings/:id?token=<ticket>`. O ticket vale 60 s, serve uma vez, e fica preso à pessoa e à reunião (outra reunião, expirado ou já usado: 401). O `Origin` continua tendo de ser igual ao `WEB_ORIGIN`, então só a URL de produção do front conecta (as URLs de preview da Vercel não).
+- **`WEB_ORIGIN`:** só `esquema://host[:porta]`, sem barra no final nem caminho. Barra final é removida; caminho, query ou fragmento fazem a API recusar subir.
+- **Logs:** a query string é removida das URLs registradas, para o ticket não ir para o armazenamento de logs.
+- **Proxy:** com `TRUST_PROXY=true` o Fastify lê o IP e o protocolo de `X-Forwarded-*`. O cookie de sessão é `Secure` quando `NODE_ENV=production` (a imagem já define).
+- **Keepalive:** a API envia um ping a cada 25 s e fecha o socket que não respondeu ao ping anterior, o que também mantém o proxy da Render de pé.
+- **Render plano gratuito:** o serviço dorme quando fica ocioso e a primeira chamada demora; abra a API (`/health`) antes da demonstração.
 
 ## Comandos
 

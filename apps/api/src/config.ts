@@ -14,7 +14,28 @@ const schema = z
     LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
 
     /** Origin of the web app, for CORS and cookies. */
-    WEB_ORIGIN: z.url().default("http://localhost:5173"),
+    WEB_ORIGIN: z
+      .url()
+      .default("http://localhost:5173")
+      .transform((v, ctx) => {
+        // Browsers send `Origin` without a path or trailing slash, and it is compared as a string.
+        const u = new URL(v);
+        if (u.pathname !== "/" || u.search || u.hash) {
+          ctx.addIssue({ code: "custom", message: "must be an origin only (scheme://host[:port]), no path, query or fragment" });
+          return z.NEVER;
+        }
+        return u.origin;
+      }),
+
+    /**
+     * Apply pending migrations at boot, also on Postgres. For hosts without a pre-deploy step (Render free
+     * plan). Safe with several instances: the runner takes an advisory lock. Off by default so a deploy
+     * never changes the schema by surprise.
+     */
+    MIGRATE_ON_START: bool.default(false),
+
+    /** Set to true behind a reverse proxy (Render, Vercel rewrite) so the client address and protocol are read from X-Forwarded-*. */
+    TRUST_PROXY: bool.default(false),
 
     /** Signs session cookies. Generate with: node -e "console.log(require('crypto').randomBytes(32).toString('hex'))" */
     SESSION_SECRET: z.string({ error: "is required" }).min(32, "must be at least 32 characters"),

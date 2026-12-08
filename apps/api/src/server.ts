@@ -5,6 +5,7 @@ import { createAnthropicLlm, preloadPrompts } from "./llm/client.js";
 import { createElevenLabsStt } from "./stt/elevenlabs.js";
 import { createFakeStt } from "./stt/fake.js";
 import { migrateUp } from "./db/migrate.js";
+import { logSerializers } from "./logging.js";
 
 let config: Config;
 try {
@@ -28,13 +29,16 @@ const app = await buildApp(
     llm: config.ANTHROPIC_API_KEY
       ? createAnthropicLlm({ apiKey: config.ANTHROPIC_API_KEY, fastModel: config.LLM_FAST_MODEL, smartModel: config.LLM_SMART_MODEL })
       : null,
+    liveGraceSeconds: config.LIVE_GRACE_SECONDS,
     features: { autoStutterDetector: config.FEATURE_AUTO_STUTTER_DETECTOR, demoMode: config.FEATURE_DEMO_MODE },
     stt: config.STT_PROVIDER === "elevenlabs" ? createElevenLabsStt({ apiKey: config.STT_API_KEY! }) : createFakeStt(),
     auth: { sessionSecret: config.SESSION_SECRET, secureCookies: config.NODE_ENV === "production" },
   },
   {
+    trustProxy: config.TRUST_PROXY,
     logger: {
       level: config.LOG_LEVEL,
+      serializers: logSerializers,
       // Never log credentials or session cookies.
       redact: ["req.headers.authorization", "req.headers.cookie", 'res.headers["set-cookie"]'],
     },
@@ -46,6 +50,9 @@ const app = await buildApp(
 if (handle.kind === "pglite") {
   const applied = await migrateUp(handle.db);
   app.log.info({ db: "pglite", dataDir: config.DATA_DIR, applied }, "database ready");
+} else if (config.MIGRATE_ON_START) {
+  const applied = await migrateUp(handle.db);
+  app.log.info({ db: "postgres", applied }, "database ready (migrated at boot)");
 } else {
   app.log.info({ db: "postgres" }, "database ready");
 }
