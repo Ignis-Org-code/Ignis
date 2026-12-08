@@ -96,6 +96,20 @@ export function registerMeetings(app: FastifyInstance) {
     return { meetings: page, nextCursor: rows.length > q.data.limit && last ? encodeCursor(last.startedAt, last.id) : null };
   });
 
+  /** One-time ticket to open the live socket (#59): short-lived, tied to this person and this meeting. */
+  app.post("/meetings/:id/ws-token", auth, async (req, reply) => {
+    const params = idParam.safeParse(req.params);
+    if (!params.success) return reply.code(404).send({ error: "not_found" });
+    const [m] = await app.db
+      .select({ status: meetings.status })
+      .from(meetings)
+      .where(and(eq(meetings.id, params.data.id), eq(meetings.userId, req.user!.id)));
+    if (!m) return reply.code(404).send({ error: "not_found" });
+    if (m.status !== "live") return reply.code(409).send({ error: "not_live" });
+    reply.header("cache-control", "no-store");
+    return app.wsTokens.issue(req.user!.id, params.data.id);
+  });
+
   app.get("/meetings/:id", auth, async (req, reply) => {
     const params = idParam.safeParse(req.params);
     if (!params.success) return reply.code(404).send({ error: "not_found" });

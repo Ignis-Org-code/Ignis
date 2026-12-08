@@ -47,7 +47,7 @@ const patchBody = z
   .strict()
   .refine((b) => Object.keys(b).length > 0, "at least one field is required");
 
-const toAuthUser = (u: AuthUser & { passwordHash?: unknown }): AuthUser => ({
+export const toAuthUser = (u: AuthUser & { passwordHash?: unknown }): AuthUser => ({
   id: u.id,
   companyId: u.companyId,
   email: u.email,

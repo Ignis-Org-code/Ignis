@@ -51,4 +51,18 @@ describe("parseConfig", () => {
       expect(e.message).not.toContain("short");
     }
   });
+
+  it("normalizes WEB_ORIGIN and refuses anything but an origin", () => {
+    const origin = (v: string) => parseConfig({ SESSION_SECRET: secret, WEB_ORIGIN: v }).WEB_ORIGIN;
+    expect(origin("https://app.example.com/")).toBe("https://app.example.com");
+    expect(origin("https://App.Example.com")).toBe("https://app.example.com");
+    expect(origin("http://localhost:5173")).toBe("http://localhost:5173");
+    expect(() => origin("https://app.example.com/app")).toThrow(/WEB_ORIGIN: must be an origin only/);
+    expect(() => origin("https://app.example.com/?x=1")).toThrow(/WEB_ORIGIN/);
+  });
+
+  it("TRUST_PROXY is off unless asked for", () => {
+    expect(parseConfig({ SESSION_SECRET: secret }).TRUST_PROXY).toBe(false);
+    expect(parseConfig({ SESSION_SECRET: secret, TRUST_PROXY: "true" }).TRUST_PROXY).toBe(true);
+  });
 });

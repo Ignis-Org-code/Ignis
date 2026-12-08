@@ -6,7 +6,9 @@ import { requestHint, type ContextLine } from "../ai/hints.js";
 import { detectStutter } from "../ai/stutter.js";
 import { hints, meetings, segments, users } from "../db/schema.js";
 import type { Llm } from "../llm/client.js";
+import { toAuthUser } from "../auth/routes.js";
 import { endLiveMeeting } from "../meetings/service.js";
+import type { WsTokens } from "./ws-token.js";
 import type { SttProvider, SttStream } from "../stt/types.js";
 
 // Live socket for one meeting: GET /ws/meetings/:id (cookie session, same origin as the web app).
@@ -33,6 +35,7 @@ const MAX_CHUNK_BYTES = 64 * 1024;
 // Provider errors that retrying cannot fix (bad key, no quota...). Anything else is retried after a pause.
 const PERMANENT_STT_ERRORS = new Set(["auth_error", "quota_exceeded", "unaccepted_terms", "invalid_request"]);
 const STT_RETRY_MS = 3000;
+const PING_MS = 25_000;
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -48,7 +51,16 @@ declare module "fastify" {
 
 export async function registerLive(
   app: FastifyInstance,
-  deps: { stt: SttProvider; webOrigin: string; llm: Llm | null; autoStutter: boolean; graceMs: number },
+  deps: {
+    stt: SttProvider;
+    webOrigin: string;
+    llm: Llm | null;
+    autoStutter: boolean;
+    graceMs: number;
+    tokens: WsTokens;
+    /** Ping interval; a socket that has not answered the previous ping by the next one is closed. */
+    pingMs?: number;
+  },
 ) {
   const { default: websocket } = await import("@fastify/websocket");
   await app.register(websocket, { options: { maxPayload: MAX_CHUNK_BYTES + 1 } });
@@ -121,6 +133,15 @@ export async function registerLive(
       preValidation: async (req, reply) => {
         // A cookie-authenticated socket must come from our own page, or any site could open it for the user.
         if (req.headers.origin !== deps.webOrigin) return reply.code(403).send({ error: "forbidden_origin" });
+        // A one-time ticket (production: the cookie does not reach this host) wins over the cookie.
+        const { token } = req.query as { token?: unknown };
+        if (token !== undefined) {
+          const params = idParam.safeParse(req.params);
+          const uid = typeof token === "string" && params.success ? deps.tokens.consume(token, params.data.id) : null;
+          const [row] = uid ? await app.db.select().from(users).where(eq(users.id, uid)) : [];
+          if (!row) return reply.code(401).send({ error: "unauthorized" });
+          req.user = toAuthUser(row);
+        }
         if (!req.user) return reply.code(401).send({ error: "unauthorized" });
       },
     },
@@ -303,8 +324,19 @@ export async function registerLive(
         }
       });
 
+      // Proxies drop idle sockets, and a vanished client never sends a close frame: ping, and give up
+      // on a socket that did not answer the previous ping.
+      let alive = true;
+      socket.on("pong", () => (alive = true));
+      const pinger = setInterval(() => {
+        if (!alive) return void socket.terminate();
+        alive = false;
+        socket.ping();
+      }, deps.pingMs ?? PING_MS);
+
       socket.on("close", () => {
         clearInterval(watcher);
+        clearInterval(pinger);
         if (sockets.get(meeting.id) === socket) {
           sockets.delete(meeting.id);
           // Closed without meeting.end: the grace period for coming back starts now.
