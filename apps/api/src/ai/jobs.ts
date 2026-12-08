@@ -1,7 +1,7 @@
 import { and, asc, eq } from "drizzle-orm";
 import type { FastifyBaseLogger } from "fastify";
 import type { Db } from "../db/client.js";
-import { improvements, meetings, segments, summaries } from "../db/schema.js";
+import { improvements, meetings, segments, summaries, users } from "../db/schema.js";
 import type { Llm } from "../llm/client.js";
 import { analyzeSpeech, summarize } from "./summary.js";
 
@@ -66,9 +66,11 @@ export function createJobs(deps: { db: Db; llm: Llm | null; log: FastifyBaseLogg
       }
       if (!llm) return await fail("llm_unavailable");
 
+      const [owner] = await db.select({ nativeLang: users.nativeLang }).from(users).where(eq(users.id, meeting.userId));
+      const nativeLang = owner?.nativeLang ?? "pt";
       const [summary, analysis] = await Promise.all([
-        summarize(llm, lines, meeting.meetingLang),
-        analyzeSpeech(llm, lines, meeting.meetingLang),
+        summarize(llm, lines, meeting.meetingLang, nativeLang),
+        analyzeSpeech(llm, lines, meeting.meetingLang, nativeLang),
       ]);
       await db.transaction(async (tx) => {
         // Reprocessing replaces the previous output instead of piling up.

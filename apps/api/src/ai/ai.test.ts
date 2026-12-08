@@ -54,10 +54,10 @@ describe("hint service", () => {
     const { llm, calls } = createFakeLlm({
       "hint.v1": () => ({
         suggestions: [
-          { suggestion: "a", gloss_pt: "a", confidence: 0.2 },
-          { suggestion: "b", gloss_pt: "b", confidence: 0.9 },
-          { suggestion: "c", gloss_pt: "c", confidence: 0.5 },
-          { suggestion: "d", gloss_pt: "d", confidence: 0.7 },
+          { suggestion: "a", gloss: "a", confidence: 0.2 },
+          { suggestion: "b", gloss: "b", confidence: 0.9 },
+          { suggestion: "c", gloss: "c", confidence: 0.5 },
+          { suggestion: "d", gloss: "d", confidence: 0.7 },
         ],
       }),
     });
@@ -74,8 +74,8 @@ describe("hint service", () => {
   });
 
   it("retries malformed JSON once, then drops the hint instead of failing", async () => {
-    const good = { suggestions: [{ suggestion: "a", gloss_pt: "a", confidence: 0.9 }] };
-    const badOnce = { suggestions: [{ suggestion: "a", gloss_pt: "a", confidence: 7 }] };
+    const good = { suggestions: [{ suggestion: "a", gloss: "a", confidence: 0.9 }] };
+    const badOnce = { suggestions: [{ suggestion: "a", gloss: "a", confidence: 7 }] };
     let n = 0;
     const flaky = createFakeLlm({ "hint.v1": () => (n++ === 0 ? badOnce : good) });
     expect((await requestHint(flaky.llm, { lines, partial: "x", lang: "en" })).suggestions).toHaveLength(1);

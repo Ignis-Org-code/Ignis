@@ -15,7 +15,7 @@ import { hints } from "../db/schema.js";
 type LiveMsg = { type: string; [k: string]: any };
 const ORIGIN = "http://localhost:5173";
 const fakeLlm = createFakeLlm({
-  "hint.v1": () => ({ suggestions: [{ suggestion: "postpone", gloss_pt: "adiar", confidence: 0.9 }] }),
+  "hint.v1": () => ({ suggestions: [{ suggestion: "postpone", gloss: "adiar", confidence: 0.9 }] }),
   "summary.v1": () => ({ executive: "Resumo.", topics: [], decisions: [], nextSteps: [] }),
   "improvements.v1": () => ({
     improvements: [

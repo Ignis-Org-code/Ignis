@@ -8,6 +8,7 @@ import type { Llm } from "./llm/client.js";
 import { registerLive } from "./live/gateway.js";
 import type { SttProvider } from "./stt/types.js";
 import { registerMeetings } from "./meetings/routes.js";
+import { describeCapabilities, registerCapabilities } from "./capabilities.js";
 import { registerAuth, type AuthConfig } from "./auth/routes.js";
 
 export type AppDeps = {
@@ -17,9 +18,7 @@ export type AppDeps = {
   stt: SttProvider;
   /** Claude client. Null when no ANTHROPIC_API_KEY is set: hints are off and summaries end as "failed". */
   llm?: Llm | null;
-  features?: { autoStutterDetector?: boolean };
-  /** Seconds a live meeting may go without a socket before it is ended (default 120). */
-  liveGraceSeconds?: number;
+  features?: { autoStutterDetector?: boolean; demoMode?: boolean };
 };
 
 declare module "fastify" {
@@ -41,6 +40,7 @@ export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
   registerAuth(app, deps.auth);
   app.decorate("jobs", createJobs({ db: deps.db, llm: deps.llm ?? null, log: app.log }));
   registerMeetings(app);
+  registerCapabilities(app, describeCapabilities({ stt: deps.stt, llm: deps.llm ?? null, demoMode: deps.features?.demoMode ?? false }));
   await registerLive(app, {
     stt: deps.stt,
     webOrigin: deps.webOrigin,
