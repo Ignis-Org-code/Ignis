@@ -50,6 +50,9 @@ const app = await buildApp(
 if (handle.kind === "pglite") {
   const applied = await migrateUp(handle.db);
   app.log.info({ db: "pglite", dataDir: config.DATA_DIR, applied }, "database ready");
+} else if (config.MIGRATE_ON_START) {
+  const applied = await migrateUp(handle.db);
+  app.log.info({ db: "postgres", applied }, "database ready (migrated at boot)");
 } else {
   app.log.info({ db: "postgres" }, "database ready");
 }

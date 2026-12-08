@@ -108,15 +108,16 @@ A imagem já define `NODE_ENV=production`, `HOST=0.0.0.0` e `PORT=3000`. O prove
 
 **Render** (serviço Web, runtime Docker):
 
-| Campo                  | Valor                                                                                     |
-| ---------------------- | ----------------------------------------------------------------------------------------- |
-| Dockerfile Path        | `apps/api/Dockerfile`                                                                     |
-| Docker Build Context   | `.` (raiz do repositório)                                                                 |
-| Pre-Deploy Command     | `node dist/db/cli.js up` (aplica as migrações antes de cada versão nova subir)            |
-| Health Check Path      | `/health`                                                                                 |
-| Variáveis obrigatórias | `DATABASE_URL`, `SESSION_SECRET` (valor próprio de produção), `WEB_ORIGIN` (URL do front) |
-| Recomendada            | `TRUST_PROXY=true` (a API fica atrás do proxy da Render)                                  |
-| Outras                 | `ANTHROPIC_API_KEY` e as demais de `apps/api/.env.example`, quando forem usadas           |
+| Campo                  | Valor                                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------------- |
+| Dockerfile Path        | `apps/api/Dockerfile`                                                                                     |
+| Docker Build Context   | `.` (raiz do repositório)                                                                                 |
+| Pre-Deploy Command     | `node dist/db/cli.js up` (aplica as migrações antes de cada versão nova subir)                            |
+| Health Check Path      | `/health`                                                                                                 |
+| Variáveis obrigatórias | `DATABASE_URL`, `SESSION_SECRET` (valor próprio de produção), `WEB_ORIGIN` (URL do front)                 |
+| Plano gratuito         | `MIGRATE_ON_START=true` (o plano gratuito não tem Pre-Deploy Command; a API aplica as migrações ao subir) |
+| Recomendada            | `TRUST_PROXY=true` (a API fica atrás do proxy da Render)                                                  |
+| Outras                 | `ANTHROPIC_API_KEY` e as demais de `apps/api/.env.example`, quando forem usadas                           |
 
 ### Vercel + Render (sem domínio próprio)
 

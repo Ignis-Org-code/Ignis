@@ -61,6 +61,11 @@ describe("parseConfig", () => {
     expect(() => origin("https://app.example.com/?x=1")).toThrow(/WEB_ORIGIN/);
   });
 
+  it("MIGRATE_ON_START is off unless asked for", () => {
+    expect(parseConfig({ SESSION_SECRET: secret }).MIGRATE_ON_START).toBe(false);
+    expect(parseConfig({ SESSION_SECRET: secret, MIGRATE_ON_START: "true" }).MIGRATE_ON_START).toBe(true);
+  });
+
   it("TRUST_PROXY is off unless asked for", () => {
     expect(parseConfig({ SESSION_SECRET: secret }).TRUST_PROXY).toBe(false);
     expect(parseConfig({ SESSION_SECRET: secret, TRUST_PROXY: "true" }).TRUST_PROXY).toBe(true);

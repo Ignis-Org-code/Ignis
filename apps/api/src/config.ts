@@ -27,6 +27,13 @@ const schema = z
         return u.origin;
       }),
 
+    /**
+     * Apply pending migrations at boot, also on Postgres. For hosts without a pre-deploy step (Render free
+     * plan). Safe with several instances: the runner takes an advisory lock. Off by default so a deploy
+     * never changes the schema by surprise.
+     */
+    MIGRATE_ON_START: bool.default(false),
+
     /** Set to true behind a reverse proxy (Render, Vercel rewrite) so the client address and protocol are read from X-Forwarded-*. */
     TRUST_PROXY: bool.default(false),
 
