@@ -36,6 +36,9 @@ const schema = z
       .default("fake"),
     STT_API_KEY: z.string().min(1).optional(),
 
+    /** How long a live meeting may stay without a socket before it is ended on its own (time to reconnect). */
+    LIVE_GRACE_SECONDS: z.coerce.number().int().min(5).max(3600).default(120),
+
     /** Feature flags (MVP section 18). */
     FEATURE_AUTO_STUTTER_DETECTOR: bool.default(true),
     FEATURE_TRANSLATE_DIRECTION_SELECTOR: bool.default(true),
