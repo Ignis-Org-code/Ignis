@@ -11,6 +11,7 @@ import type { SttProvider } from "./stt/types.js";
 import { registerMeetings } from "./meetings/routes.js";
 import { describeCapabilities, registerCapabilities } from "./capabilities.js";
 import { registerAuth, type AuthConfig } from "./auth/routes.js";
+import { registerRequestLogging, requestLoggingOptions } from "./logging.js";
 
 export type AppDeps = {
   db: Db;
@@ -41,7 +42,8 @@ declare module "fastify" {
  * Routes are registered here as each issue lands (auth, meetings, insights…).
  */
 export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
-  const app = Fastify(opts);
+  const app = Fastify({ ...requestLoggingOptions, ...opts });
+  registerRequestLogging(app);
   app.decorate("db", deps.db);
   await app.register(cors, { origin: deps.webOrigin, credentials: true });
   await app.register(cookie);

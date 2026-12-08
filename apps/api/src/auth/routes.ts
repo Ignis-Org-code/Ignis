@@ -3,6 +3,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { companies, users } from "../db/schema.js";
 import { hashPassword, verifyPassword } from "./password.js";
+import { bindUser } from "../logging.js";
 import { createSessionToken, readSessionToken, SESSION_COOKIE, SESSION_TTL_S } from "./session.js";
 
 export type AuthConfig = { sessionSecret: string; secureCookies: boolean };
@@ -78,11 +79,14 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
     });
 
   // Resolve the session on every request; routes decide whether they need it.
-  app.addHook("onRequest", async (req) => {
+  app.addHook("onRequest", async (req, reply) => {
     const uid = readSessionToken(req.cookies[SESSION_COOKIE], cfg.sessionSecret);
     if (!uid) return;
     const [row] = await app.db.select().from(users).where(eq(users.id, uid));
-    if (row) req.user = toAuthUser(row);
+    if (row) {
+      req.user = toAuthUser(row);
+      bindUser(req, reply, row.id);
+    }
   });
 
   app.decorate("requireAuth", async (req: FastifyRequest, reply: FastifyReply) => {
@@ -96,7 +100,10 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
     const { email: addr, password: pw, name } = body.data;
 
     const [taken] = await app.db.select({ id: users.id }).from(users).where(eq(users.email, addr));
-    if (taken) return reply.code(409).send({ error: "email_in_use" });
+    if (taken) {
+      req.log.info({ event: "auth.signup_rejected", reason: "email_in_use" }, "signup rejected");
+      return reply.code(409).send({ error: "email_in_use" });
+    }
 
     const passwordHash = await hashPassword(pw);
     // Each signup gets its own workspace (RF-01); the first user of it is its admin.
@@ -113,6 +120,8 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
     });
 
     setSession(reply, user.id);
+    bindUser(req, reply, user.id);
+    req.log.info({ event: "auth.signup", companyId: user.companyId }, "user signed up");
     return reply.code(201).send({ user: publicUser(toAuthUser(user)) });
   });
 
@@ -122,9 +131,15 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
 
     const [row] = await app.db.select().from(users).where(eq(users.email, body.data.email));
     const ok = await verifyPassword(body.data.password, row?.passwordHash ?? (await dummyHash));
-    if (!row || !row.passwordHash || !ok) return reply.code(401).send({ error: "invalid_credentials" });
+    if (!row || !row.passwordHash || !ok) {
+      // No email in the log: it is personal data, and "unknown user" vs "wrong password" stays hidden.
+      req.log.warn({ event: "auth.login_failed" }, "login failed");
+      return reply.code(401).send({ error: "invalid_credentials" });
+    }
 
     setSession(reply, row.id);
+    bindUser(req, reply, row.id);
+    req.log.info({ event: "auth.login" }, "user logged in");
     return { user: publicUser(toAuthUser(row)) };
   });
 
@@ -140,6 +155,7 @@ export function registerAuth(app: FastifyInstance, cfg: AuthConfig) {
     const body = patchBody.safeParse(req.body);
     if (!body.success)
       return reply.code(400).send({ error: "invalid_body", issues: body.error.issues.map((i) => i.path.join(".") + ": " + i.message) });
+    req.log.info({ event: "auth.profile_updated", fields: Object.keys(body.data) }, "profile updated");
     const [row] = await app.db.update(users).set(body.data).where(eq(users.id, req.user!.id)).returning();
     return { user: publicUser(toAuthUser(row!)) };
   });

@@ -7,6 +7,7 @@ import { detectStutter } from "../ai/stutter.js";
 import { hints, meetings, segments, users } from "../db/schema.js";
 import type { Llm } from "../llm/client.js";
 import { toAuthUser } from "../auth/routes.js";
+import { bindUser } from "../logging.js";
 import { endLiveMeeting } from "../meetings/service.js";
 import type { WsTokens } from "./ws-token.js";
 import type { SttProvider, SttStream } from "../stt/types.js";
@@ -132,17 +133,27 @@ export async function registerLive(
       websocket: true,
       preValidation: async (req, reply) => {
         // A cookie-authenticated socket must come from our own page, or any site could open it for the user.
-        if (req.headers.origin !== deps.webOrigin) return reply.code(403).send({ error: "forbidden_origin" });
+        if (req.headers.origin !== deps.webOrigin) {
+          req.log.warn({ event: "live.rejected", reason: "forbidden_origin", origin: req.headers.origin }, "socket rejected");
+          return reply.code(403).send({ error: "forbidden_origin" });
+        }
         // A one-time ticket (production: the cookie does not reach this host) wins over the cookie.
         const { token } = req.query as { token?: unknown };
         if (token !== undefined) {
           const params = idParam.safeParse(req.params);
           const uid = typeof token === "string" && params.success ? deps.tokens.consume(token, params.data.id) : null;
           const [row] = uid ? await app.db.select().from(users).where(eq(users.id, uid)) : [];
-          if (!row) return reply.code(401).send({ error: "unauthorized" });
+          if (!row) {
+            req.log.warn({ event: "live.rejected", reason: "bad_ticket" }, "socket rejected");
+            return reply.code(401).send({ error: "unauthorized" });
+          }
           req.user = toAuthUser(row);
+          bindUser(req, reply, row.id);
         }
-        if (!req.user) return reply.code(401).send({ error: "unauthorized" });
+        if (!req.user) {
+          req.log.warn({ event: "live.rejected", reason: "no_session" }, "socket rejected");
+          return reply.code(401).send({ error: "unauthorized" });
+        }
       },
     },
     async (socket, req) => {
@@ -334,7 +345,8 @@ export async function registerLive(
         socket.ping();
       }, deps.pingMs ?? PING_MS);
 
-      socket.on("close", () => {
+      socket.on("close", (code: number) => {
+        req.log.info({ event: "live.disconnected", meetingId: meeting.id, code, ended }, "socket closed");
         clearInterval(watcher);
         clearInterval(pinger);
         if (sockets.get(meeting.id) === socket) {
@@ -345,6 +357,7 @@ export async function registerLive(
         void closeStreams();
       });
 
+      req.log.info({ event: "live.connected", meetingId: meeting.id }, "socket connected");
       sendTo(socket, { type: "ready", meetingId: meeting.id, elapsedMs: elapsed(), lang: meeting.meetingLang });
     },
   );

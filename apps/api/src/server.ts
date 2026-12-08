@@ -5,7 +5,7 @@ import { createAnthropicLlm, preloadPrompts } from "./llm/client.js";
 import { createElevenLabsStt } from "./stt/elevenlabs.js";
 import { createFakeStt } from "./stt/fake.js";
 import { migrateUp } from "./db/migrate.js";
-import { logSerializers } from "./logging.js";
+import { buildLogger } from "./logging.js";
 
 let config: Config;
 try {
@@ -36,12 +36,7 @@ const app = await buildApp(
   },
   {
     trustProxy: config.TRUST_PROXY,
-    logger: {
-      level: config.LOG_LEVEL,
-      serializers: logSerializers,
-      // Never log credentials or session cookies.
-      redact: ["req.headers.authorization", "req.headers.cookie", 'res.headers["set-cookie"]'],
-    },
+    logger: buildLogger({ level: config.LOG_LEVEL, env: config.NODE_ENV }),
   },
 );
 
@@ -66,12 +61,39 @@ app.addHook("onClose", () => handle.close());
 try {
   await app.listen({ port: config.PORT, host: config.HOST });
 } catch (err) {
-  app.log.error(err);
+  app.log.fatal({ event: "server.listen_failed", err }, "could not start listening");
   process.exit(1);
 }
 
+// What is running, without secrets: the first thing to read when something is off in production.
+app.log.info(
+  {
+    event: "server.started",
+    port: config.PORT,
+    node: process.version,
+    webOrigin: config.WEB_ORIGIN,
+    trustProxy: config.TRUST_PROXY,
+    stt: config.STT_PROVIDER,
+    llm: Boolean(config.ANTHROPIC_API_KEY),
+    migrateOnStart: config.MIGRATE_ON_START,
+    demoMode: config.FEATURE_DEMO_MODE,
+  },
+  "server started",
+);
+
+// Crashes must leave a line in the log before the process goes away.
+process.on("uncaughtException", (err) => {
+  app.log.fatal({ event: "process.uncaught_exception", err }, "uncaught exception");
+  process.exit(1);
+});
+process.on("unhandledRejection", (reason) => {
+  app.log.fatal({ event: "process.unhandled_rejection", err: reason instanceof Error ? reason : new Error(String(reason)) }, "unhandled rejection");
+  process.exit(1);
+});
+
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {
+    app.log.info({ event: "server.stopping", signal }, "shutting down");
     void app.close().then(() => process.exit(0));
   });
 }

@@ -131,6 +131,10 @@ O front fica na Vercel e a API na Render, cada um na sua URL padrão (`*.vercel.
 - **Keepalive:** a API envia um ping a cada 25 s e fecha o socket que não respondeu ao ping anterior, o que também mantém o proxy da Render de pé.
 - **Render plano gratuito:** o serviço dorme quando fica ocioso e a primeira chamada demora; abra a API (`/health`) antes da demonstração.
 
+## Logs
+
+Padrão obrigatório para todo código novo: JSON em uma linha, `event` estável (`auth.login_failed`), `reqId` em toda requisição (header `x-request-id`), nunca logar segredos, e-mails ou conteúdo de reunião. Regras completas em [docs/logging.md](docs/logging.md).
+
 ## Comandos
 
 | Comando                           | O que faz                                |

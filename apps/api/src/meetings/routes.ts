@@ -56,6 +56,7 @@ export function registerMeetings(app: FastifyInstance) {
         consentAt: now,
       })
       .returning();
+    req.log.info({ event: "meeting.created", meetingId: m!.id, lang: m!.meetingLang }, "meeting created");
     return reply.code(201).send({ meeting: m });
   });
 
@@ -137,6 +138,7 @@ export function registerMeetings(app: FastifyInstance) {
     if (!params.success) return reply.code(404).send({ error: "not_found" });
     const r = await endLiveMeeting(app.db, req.user!.id, params.data.id);
     if (r.ok) {
+      req.log.info({ event: "meeting.ended", meetingId: r.meeting.id, via: "http" }, "meeting ended");
       app.jobs.enqueue(r.meeting.id);
       return { meeting: r.meeting };
     }
@@ -173,6 +175,7 @@ export function registerMeetings(app: FastifyInstance) {
       .returning({ id: meetings.id });
     if (deleted.length === 0) return reply.code(404).send({ error: "not_found" });
     // A socket still open for this meeting would keep sending audio to a meeting that no longer exists.
+    req.log.info({ event: "meeting.deleted", meetingId: params.data.id }, "meeting deleted");
     app.live.close(params.data.id, 4410, "deleted");
     return reply.code(204).send();
   });
