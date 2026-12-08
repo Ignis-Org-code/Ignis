@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useApp } from "../lib/app-context";
+import { dismissToast, useIgnis } from "../lib/ignis";
+import { watcher } from "../lib/watch";
 import { href } from "../lib/router";
 import { Icon, Wordmark } from "./bits";
 import { Prefs } from "./Prefs";
@@ -58,6 +60,18 @@ export function Shell({ current, children }: { current: string; children: ReactN
   const groups = useNav();
   const drawerRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const { toasts } = useIgnis();
+
+  // While signed in, say so on any page when a finished meeting's summary is ready.
+  useEffect(() => {
+    let stop: (() => void) | undefined;
+    let cancelled = false;
+    void watcher.start().then((s) => (cancelled ? s() : (stop = s)));
+    return () => {
+      cancelled = true;
+      stop?.();
+    };
+  }, []);
 
   // Close on navigation, Escape, and return focus to the menu button.
   useEffect(() => setOpen(false), [current]);
@@ -135,8 +149,35 @@ export function Shell({ current, children }: { current: string; children: ReactN
         {children}
       </main>
 
+      <div className="toasts">
+        {toasts.map((x) => (
+          <Toast key={x.id} id={x.id} text={t[x.key]} href={x.href} />
+        ))}
+      </div>
       <IgnisPresence />
       <MeetingLayer />
     </div>
+  );
+}
+
+/** A short notice on any page. Goes away by itself, or when dismissed. */
+function Toast({ id, text, href: to }: { id: number; text: string; href?: string }) {
+  const { t } = useApp();
+  useEffect(() => {
+    const timer = setTimeout(() => dismissToast(id), 12_000);
+    return () => clearTimeout(timer);
+  }, [id]);
+  return (
+    <p className="toast" role="status">
+      <span>{text}</span>
+      {to && (
+        <a className="link-btn" href={to} onClick={() => dismissToast(id)}>
+          {t.toastOpen}
+        </a>
+      )}
+      <button type="button" className="link-btn" onClick={() => dismissToast(id)}>
+        {t.dismiss}
+      </button>
+    </p>
   );
 }

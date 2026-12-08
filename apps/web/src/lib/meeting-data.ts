@@ -15,7 +15,7 @@ export type SpeechMetrics = {
   hints: { auto: number; manual: number };
 };
 /** live → processing → ready | failed */
-export type MeetingStatus = "processing" | "ready" | "failed";
+export type MeetingStatus = "live" | "processing" | "ready" | "failed";
 export type ImprovementItem = {
   id: string;
   dimension: "grammar" | "fillers" | "hesitations" | "vocabulary" | "pace" | "strength";

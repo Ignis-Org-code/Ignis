@@ -28,19 +28,26 @@ export type LiveMeeting = {
   segments: LiveSegment[];
   /** The sentence being said right now on each channel (replaced as the words arrive). */
   partial: { me?: string; others?: string };
-  /** connecting: socket opening · live: listening · ending: closing and queueing the summary. */
-  phase: "connecting" | "live" | "ending";
+  /**
+   * connecting: socket opening · live: listening · reconnecting: connection dropped, trying again ·
+   * lost: gave up reconnecting · ending: closing and queueing the summary.
+   */
+  phase: "connecting" | "live" | "reconnecting" | "lost" | "ending";
   /** Last problem worth telling the person about (a code, translated by the UI). */
   error: string | null;
 };
+
+/** A short message shown on any page. `key` names a string in i18n; `href` makes it a link. */
+export type Toast = { id: number; key: "toastReady" | "toastFailed" | "liveGone"; href?: string };
 
 type State = {
   /** AI calls in flight outside a meeting, most recent last. */
   jobs: JobKind[];
   meeting: LiveMeeting | null;
+  toasts: Toast[];
 };
 
-let state: State = { jobs: [], meeting: null };
+let state: State = { jobs: [], meeting: null, toasts: [] };
 const listeners = new Set<() => void>();
 
 function set(next: Partial<State>) {
@@ -78,4 +85,14 @@ export function setMeeting(next: LiveMeeting | null) {
 
 export function updateMeeting(patch: (m: LiveMeeting) => LiveMeeting) {
   if (state.meeting) set({ meeting: patch(state.meeting) });
+}
+
+// ---- Toasts --------------------------------------------------------------------
+
+let toastId = 0;
+export function pushToast(toast: Omit<Toast, "id">) {
+  set({ toasts: [...state.toasts, { ...toast, id: ++toastId }] });
+}
+export function dismissToast(id: number) {
+  set({ toasts: state.toasts.filter((t) => t.id !== id) });
 }

@@ -1,7 +1,8 @@
 // Meeting detail (E5-4) and speech metrics (E5-5), shown under a meeting's report.
 import { useEffect, useState } from "react";
 import { useApp } from "../lib/app-context";
-import { getMeeting, markForTraining, reprocessMeeting } from "../lib/api";
+import { endMeetingById, getMeeting, markForTraining, reprocessMeeting } from "../lib/api";
+import { watchMeeting } from "../lib/watch";
 import type { MeetingDetail, SpeechMetrics, Summary } from "../lib/meeting-data";
 
 const clock = (ms: number) => {
@@ -9,12 +10,16 @@ const clock = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 };
 
+const POLL_LIMIT_MS = 5 * 60_000;
+
 type Load = { state: "loading" } | { state: "error" } | { state: "missing" } | { state: "ok"; m: MeetingDetail };
 
 /** Loads one meeting and keeps it fresh while the summary is still being made. */
 export function useMeeting(id: string) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
   const [tick, setTick] = useState(0);
+  // Polling stops after a while instead of running forever on a meeting that is stuck.
+  const [gaveUp, setGaveUp] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -27,15 +32,24 @@ export function useMeeting(id: string) {
   }, [id, tick]);
 
   // The summary runs in the background after the meeting ends: look again until it is done.
-  const processing = load.state === "ok" && load.m.status === "processing";
+  const processing = load.state === "ok" && (load.m.status === "processing" || load.m.status === "live");
   useEffect(() => {
-    if (!processing) return;
+    if (!processing || gaveUp) return;
     const timer = setInterval(() => setTick((n) => n + 1), 3000);
-    return () => clearInterval(timer);
-  }, [processing]);
+    const stop = setTimeout(() => setGaveUp(true), POLL_LIMIT_MS);
+    return () => {
+      clearInterval(timer);
+      clearTimeout(stop);
+    };
+  }, [processing, gaveUp]);
 
   return {
     load,
+    gaveUp,
+    keepWaiting: () => {
+      setGaveUp(false);
+      setTick((n) => n + 1);
+    },
     reload: () => setTick((n) => n + 1),
     set: (m: MeetingDetail) => setLoad({ state: "ok", m }),
     retry: () => {
@@ -45,10 +59,21 @@ export function useMeeting(id: string) {
   };
 }
 
-export function MeetingSections({ m, onChange }: { m: MeetingDetail; onChange: (next: MeetingDetail) => void }) {
+export function MeetingSections({
+  m,
+  onChange,
+  gaveUp,
+  keepWaiting,
+}: {
+  m: MeetingDetail;
+  onChange: (next: MeetingDetail) => void;
+  gaveUp?: boolean;
+  keepWaiting?: () => void;
+}) {
   return (
     <>
-      {m.status === "processing" && <StatusPanel kind="processing" />}
+      {m.status === "live" && <LivePanel id={m.id} onChange={onChange} />}
+      {m.status === "processing" && <StatusPanel kind="processing" slow={gaveUp} onWait={keepWaiting} />}
       {m.status === "failed" && (
         <StatusPanel
           kind="failed"
@@ -67,7 +92,46 @@ export function MeetingSections({ m, onChange }: { m: MeetingDetail; onChange: (
   );
 }
 
-function StatusPanel({ kind, onRetry }: { kind: "processing" | "failed"; onRetry?: () => Promise<void> }) {
+/** A meeting still marked live: the person is in it, or closed the tab and the server has not ended it yet. */
+function LivePanel({ id, onChange }: { id: string; onChange: (next: MeetingDetail) => void }) {
+  const { t } = useApp();
+  const [busy, setBusy] = useState(false);
+  return (
+    <section className="panel status-panel" role="status">
+      <h2 className="panel-title">{t.meetingStatusLive}</h2>
+      <button
+        type="button"
+        className="btn small-btn"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await endMeetingById(id);
+            watchMeeting(id);
+            const next = await getMeeting(id);
+            if (next) onChange(next);
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        {busy ? t.meetingEnding : t.meetingEnd}
+      </button>
+    </section>
+  );
+}
+
+function StatusPanel({
+  kind,
+  onRetry,
+  slow,
+  onWait,
+}: {
+  kind: "processing" | "failed";
+  onRetry?: () => Promise<void>;
+  slow?: boolean;
+  onWait?: () => void;
+}) {
   const { t } = useApp();
   const [busy, setBusy] = useState(false);
   const failed = kind === "failed";
@@ -75,6 +139,14 @@ function StatusPanel({ kind, onRetry }: { kind: "processing" | "failed"; onRetry
     <section className={`panel status-panel ${failed ? "failed" : ""}`} role={failed ? "alert" : "status"}>
       <h2 className="panel-title">{failed ? t.failedTitle : t.processingTitle}</h2>
       <p className="muted small">{failed ? t.failedBody : t.processingBody}</p>
+      {slow && !failed && (
+        <p className="small">
+          {t.stillPreparing}{" "}
+          <button type="button" className="link-btn" onClick={onWait}>
+            {t.retry}
+          </button>
+        </p>
+      )}
       {failed && onRetry && (
         <button
           type="button"
