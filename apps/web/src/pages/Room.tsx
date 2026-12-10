@@ -11,13 +11,14 @@ import { endMeeting, grabTabAudio, listMics, preferredMic, reopenMic, setPreferr
 import { go } from "../lib/router";
 import { canKeepOnTop, keepCardOnTop } from "../components/LiveCard";
 import { PageHead } from "../components/bits";
+import { capabilityWarnings, getCapabilities, type Capabilities } from "../lib/capabilities";
 
 export function Room() {
-  const { t } = useApp();
+  const { t, session } = useApp();
   const { meeting } = useIgnis();
   const [consent, setConsent] = useState(false);
   const [shareTab, setShareTab] = useState(false);
-  const [language, setLanguage] = useState<"en" | "pt">("en");
+  const [language, setLanguage] = useState<"en" | "pt">(session?.targetLang ?? "en"); // the profile's meeting language (#70)
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [mics, setMics] = useState<{ id: string; label: string }[]>([]);
@@ -25,6 +26,18 @@ export function Room() {
   useEffect(() => {
     void listMics().then(setMics);
   }, []);
+  // What the server can do, so the person knows before starting. A failure here never blocks the start.
+  const [caps, setCaps] = useState<Capabilities | null>(null);
+  useEffect(() => {
+    let live = true;
+    getCapabilities()
+      .then((c) => live && setCaps(c))
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, []);
+  const warnings = capabilityWarnings(caps);
 
   async function start() {
     setBusy(true);
@@ -52,6 +65,13 @@ export function Room() {
 
         {!meeting && (
           <>
+            {warnings.length > 0 && (
+              <ul className="notice caps-notice" role="status">
+                {warnings.map((w) => (
+                  <li key={w}>{t[w]}</li>
+                ))}
+              </ul>
+            )}
             <label className="check">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> {t.roomConsent}
             </label>

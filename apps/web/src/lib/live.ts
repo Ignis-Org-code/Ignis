@@ -8,9 +8,10 @@
 // If the connection drops the meeting carries on: the socket comes back by itself (socket-link.ts)
 // and audio said while it was down is dropped, not queued.
 import { CaptureError, createSilenceWatch, micErrorCode } from "./capture";
-import { http } from "./http";
+import { ApiError, http } from "./http";
 import { pushToast, setMeeting, updateMeeting, type LiveHint } from "./ignis";
-import { createLink, type Link, type LinkState } from "./socket-link";
+import { markUsed } from "./live-hint";
+import { createLink, LinkRejected, type Link, type LinkState } from "./socket-link";
 
 type Event =
   | { type: "ready"; elapsedMs?: number }
@@ -147,9 +148,32 @@ export async function startLiveMeeting(opts: StartOptions): Promise<void> {
   }
 }
 
-function socketUrl(meetingId: string) {
-  const proto = location.protocol === "https:" ? "wss" : "ws";
-  return `${proto}://${location.host}/api/ws/meetings/${meetingId}`;
+/**
+ * Where the live socket lives. In production the page is on Vercel, which cannot forward a WebSocket,
+ * so VITE_WS_URL points straight at the API (for example wss://ignis-api.onrender.com). Without it the
+ * socket goes through this page's own /api, which the Vite dev server forwards.
+ */
+export function socketBase(env: string | undefined = import.meta.env.VITE_WS_URL, loc: Pick<Location, "protocol" | "host"> = location) {
+  const configured = env?.trim().replace(/\/+$/, "");
+  if (configured) return configured;
+  return `${loc.protocol === "https:" ? "wss" : "ws"}://${loc.host}/api`;
+}
+
+/**
+ * Asks for a fresh one-time ticket and builds the socket address with it. Called before every
+ * connection, reconnects included: the session cookie does not reach the API's own host, and a
+ * ticket only works once.
+ */
+export async function socketUrl(meetingId: string, base = socketBase()): Promise<string> {
+  let ticket: { token: string };
+  try {
+    ticket = await http<{ token: string; expiresInS: number }>("POST", `/meetings/${meetingId}/ws-token`);
+  } catch (err) {
+    // The meeting is gone or no longer live: there is nothing to reconnect to.
+    if (err instanceof ApiError && (err.status === 404 || err.status === 409)) throw new LinkRejected(err.code);
+    throw err;
+  }
+  return `${base}/ws/meetings/${meetingId}?token=${encodeURIComponent(ticket.token)}`;
 }
 
 function onContextState() {
@@ -233,13 +257,18 @@ function handle(ev: Event, meetingId: string) {
       if (typeof ev.elapsedMs === "number") updateMeeting((m) => ({ ...m, startedAt: Date.now() - ev.elapsedMs! }));
       break;
     case "segment.partial":
-      updateMeeting((m) => ({ ...m, partial: { ...m.partial, [ev.speaker]: ev.text } }));
+      updateMeeting((m) => ({
+        ...m,
+        partial: { ...m.partial, [ev.speaker]: ev.text },
+        meSpokeAt: ev.speaker === "me" ? Date.now() : m.meSpokeAt,
+      }));
       break;
     case "segment.final":
       updateMeeting((m) => ({
         ...m,
         segments: [...m.segments, ev.segment],
         partial: { ...m.partial, [ev.segment.speaker]: undefined },
+        meSpokeAt: ev.segment.speaker === "me" ? Date.now() : m.meSpokeAt,
       }));
       break;
     case "hint.started":
@@ -257,6 +286,7 @@ function handle(ev: Event, meetingId: string) {
           others: rest.map((r) => ({ suggestion: r.suggestion, gloss: r.gloss_pt })),
           trigger: h.trigger,
           atMs: h.atMs,
+          shownAt: Date.now(),
         };
         return { ...m, finding: false, hints: [...m.hints, hint] };
       });
@@ -333,9 +363,15 @@ export function askForHint() {
   link?.send(JSON.stringify({ type: "hint.request" }));
 }
 
-/** The person used a suggestion. */
-export function acceptHint(hintId: string) {
-  link?.send(JSON.stringify({ type: "hint.accept", hintId }));
+/** The person used a suggestion (or one of its alternatives): remember it and tell the server once. */
+export function acceptHint(hintId: string, word: string) {
+  let changed = false;
+  updateMeeting((m) => {
+    const next = markUsed(m, hintId, word);
+    changed = !!next;
+    return next ?? m;
+  });
+  if (changed) link?.send(JSON.stringify({ type: "hint.accept", hintId }));
 }
 
 /** Stops listening and asks the server to close the meeting and queue the summary. */
