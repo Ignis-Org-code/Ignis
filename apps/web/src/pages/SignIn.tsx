@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useApp } from "../lib/app-context";
 import { login, signup } from "../lib/api";
 import { ApiError, isUnreachable } from "../lib/http";
+import { sessionFromMe } from "../lib/profile";
 import { Wordmark } from "../components/bits";
 import { Prefs } from "../components/Prefs";
 
@@ -25,7 +26,7 @@ export function SignIn() {
     setError("");
     try {
       const me = mode === "login" ? await login(addr, password) : await signup(addr, password, name.trim() || undefined);
-      signIn({ email: me.email, firstName: me.name?.split(" ")[0] ?? me.email.split("@")[0] ?? "", isAdmin: me.isAdmin });
+      signIn(sessionFromMe(me));
     } catch (err) {
       const code = err instanceof ApiError ? err.code : "";
       setError(

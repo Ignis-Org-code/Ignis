@@ -14,11 +14,11 @@ import { PageHead } from "../components/bits";
 import { capabilityWarnings, getCapabilities, type Capabilities } from "../lib/capabilities";
 
 export function Room() {
-  const { t } = useApp();
+  const { t, session } = useApp();
   const { meeting } = useIgnis();
   const [consent, setConsent] = useState(false);
   const [shareTab, setShareTab] = useState(false);
-  const [language, setLanguage] = useState<"en" | "pt">("en");
+  const [language, setLanguage] = useState<"en" | "pt">(session?.targetLang ?? "en"); // the profile's meeting language (#70)
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [mics, setMics] = useState<{ id: string; label: string }[]>([]);

@@ -343,6 +343,15 @@ select {
   border-radius: var(--r-sm);
   background: var(--surface-2);
 }
+.account {
+  max-width: 34rem;
+}
+.account .input {
+  width: 100%;
+}
+.account-save {
+  margin-top: var(--s4);
+}
 .caps-notice {
   list-style: none;
   display: grid;

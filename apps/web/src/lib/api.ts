@@ -6,7 +6,9 @@ import { costPeriod, meetingCosts, type MeetingCost } from "./cost-data";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export type Me = { id: string; email: string; name: string | null; isAdmin: boolean };
+export type Lang = "en" | "pt";
+export type Me = { id: string; email: string; name: string | null; isAdmin: boolean; nativeLang: Lang; targetLang: Lang };
+export type ProfilePatch = Partial<{ name: string | null; nativeLang: Lang; targetLang: Lang }>;
 
 export const signup = (email: string, password: string, name?: string) =>
   http<{ user: Me }>("POST", "/auth/signup", { email, password, ...(name ? { name } : {}) }).then((r) => r.user);
@@ -21,6 +23,9 @@ export const fetchMe = () =>
       if (e instanceof ApiError && e.status === 401) return null;
       throw e;
     });
+
+/** PATCH /auth/me: changes the name and language preferences. Only the fields sent change. */
+export const updateMe = (patch: ProfilePatch) => http<{ user: Me }>("PATCH", "/auth/me", patch).then((r) => r.user);
 
 /** Permanently deletes one meeting and everything that hangs from it (LGPD). DELETE /meetings/:id */
 export const deleteMeeting = (id: string) => http<void>("DELETE", `/meetings/${id}`);

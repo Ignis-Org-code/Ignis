@@ -1,15 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { fetchMe, logout } from "./api";
+import { fetchMe, logout, type Me } from "./api";
+import { sessionFromMe, type Session } from "./profile";
 import { setUnauthorizedHandler } from "./http";
 import { dictionaries, type Lang, type T } from "./i18n";
 
 export type Theme = "dark" | "light";
 
-export type Session = {
-  email: string;
-  firstName: string;
-  isAdmin: boolean;
-};
+export type { Session } from "./profile";
 
 type AppState = {
   theme: Theme;
@@ -19,6 +16,8 @@ type AppState = {
   t: T;
   session: Session | null;
   signIn: (s: Session) => void;
+  /** The server sent fresh profile data (after saving the profile, or at start-up). */
+  refreshSession: (me: Me) => void;
   signOut: () => Promise<void>;
   /** The cookie stopped working while the person was signed in (shown once on the sign-in screen). */
   sessionExpired: boolean;
@@ -47,8 +46,14 @@ function save(key: string, value: unknown) {
   }
 }
 
+// The interface follows the person's native language until they pick one in the language selector.
+const LANG_CHOSEN = "ignis.langChosen";
+
 function initialLang(): Lang {
   const stored = load<Lang | null>("ignis.lang", null);
+  if (load<boolean>(LANG_CHOSEN, false) && (stored === "en" || stored === "pt")) return stored;
+  const native = load<Session | null>("ignis.session", null)?.nativeLang;
+  if (native === "en" || native === "pt") return native;
   if (stored === "en" || stored === "pt") return stored;
   return navigator.language?.toLowerCase().startsWith("pt") ? "pt" : "en";
 }
@@ -74,10 +79,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const markMeetingDeleted = useCallback((id: string) => setDeleted((d) => (d.includes(id) ? d : [...d, id])), []);
 
   const toggleTheme = useCallback(() => setTheme((t) => (t === "dark" ? "light" : "dark")), []);
-  const setLang = useCallback((l: Lang) => setLangState(l), []);
+  const setLang = useCallback((l: Lang) => {
+    save(LANG_CHOSEN, true);
+    setLangState(l);
+  }, []);
+  // No language picked by hand yet: follow the native language from the profile.
+  const nativeLang = session?.nativeLang;
+  useEffect(() => {
+    if (nativeLang && !load<boolean>(LANG_CHOSEN, false)) setLangState(nativeLang);
+  }, [nativeLang]);
   const [sessionExpired, setExpired] = useState(false);
   const signIn = useCallback((s: Session) => {
     setExpired(false);
+    setSession(s);
+    save("ignis.session", s);
+  }, []);
+  const refreshSession = useCallback((me: Me) => {
+    const s = sessionFromMe(me);
     setSession(s);
     save("ignis.session", s);
   }, []);
@@ -107,13 +125,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     if (!load<Session | null>("ignis.session", null)) return;
     void fetchMe()
       .then((me) => {
-        if (me) return;
+        if (me) return refreshSession(me);
         setSession(null);
         save("ignis.session", null);
         setExpired(true);
       })
       .catch(() => {}); // API unreachable: keep the screen, requests will fail visibly
-  }, []);
+  }, [refreshSession]);
 
   const value = useMemo<AppState>(
     () => ({
@@ -124,12 +142,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
       t: dictionaries[lang],
       session,
       signIn,
+      refreshSession,
       signOut,
       sessionExpired,
       deletedMeetings,
       markMeetingDeleted,
     }),
-    [theme, toggleTheme, lang, setLang, session, signIn, signOut, sessionExpired, deletedMeetings, markMeetingDeleted],
+    [theme, toggleTheme, lang, setLang, session, signIn, refreshSession, signOut, sessionExpired, deletedMeetings, markMeetingDeleted],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
