@@ -4,6 +4,7 @@ import { deleteMeeting, listMeetings, type MeetingListItem } from "../lib/api";
 import { go, href } from "../lib/router";
 import { Icon, PageHead } from "../components/bits";
 import { MeetingSections, TrainToggle, useMeeting } from "./Meeting";
+import { improvementLabel, isSpeechHabit } from "../lib/categories";
 
 // Set just before navigating back to the list, so the list can confirm the deletion once.
 let justDeleted = false;
@@ -91,7 +92,7 @@ export function Reports() {
 }
 
 export function ReportDetail({ id }: { id: string }) {
-  const { t } = useApp();
+  const { t, lang } = useApp();
   const fmt = useLocaleDate();
   const { load, set, retry, gaveUp, keepWaiting } = useMeeting(id);
 
@@ -180,23 +181,34 @@ export function ReportDetail({ id }: { id: string }) {
           </h2>
           <p className="muted small">{t.trainNote}</p>
           <ol className="corrections">
-            {fixes.map((c) => (
-              <li key={c.id}>
-                {c.category && <p className="muted small">{c.category.replace(/_/g, " ")}</p>}
-                <p className="said">
-                  <span className="sr-only">{t.youSaid}: </span>
-                  <del>{c.whatYouSaid}</del>
-                </p>
-                {c.betterVersion && (
-                  <p className="better">
-                    <span className="sr-only">{t.better}: </span>
-                    {c.betterVersion}
-                  </p>
-                )}
-                <p className="explain">{c.explanation}</p>
-                <TrainToggle improvementId={c.id} />
-              </li>
-            ))}
+            {fixes.map((c) => {
+              const label = improvementLabel(c, lang);
+              // Fillers and hesitations are about how it was said: quote it, nothing to cross out.
+              const habit = isSpeechHabit(c);
+              return (
+                <li key={c.id}>
+                  {label && <p className="muted small">{label}</p>}
+                  {habit ? (
+                    <p className="said-plain">
+                      <span className="sr-only">{t.youSaid}: </span>“{c.whatYouSaid}”
+                    </p>
+                  ) : (
+                    <p className="said">
+                      <span className="sr-only">{t.youSaid}: </span>
+                      <del>{c.whatYouSaid}</del>
+                    </p>
+                  )}
+                  {c.betterVersion && !habit && (
+                    <p className="better">
+                      <span className="sr-only">{t.better}: </span>
+                      {c.betterVersion}
+                    </p>
+                  )}
+                  <p className="explain">{c.explanation}</p>
+                  <TrainToggle improvementId={c.id} initial={c.markedForTraining} />
+                </li>
+              );
+            })}
           </ol>
         </section>
       )}
