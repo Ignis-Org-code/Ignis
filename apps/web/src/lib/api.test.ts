@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getMeeting } from "./api";
+import { getMeeting, listMeetings, mapMetrics } from "./api";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -58,5 +58,35 @@ describe("getMeeting", () => {
       decisions: ["Monday"],
       nextSteps: ["send deck"],
     });
+  });
+});
+
+describe("speech metrics and stutters (#68)", () => {
+  const hints = [{ triggerType: "auto" as const }, { triggerType: "auto" as const }, { triggerType: "manual" as const }];
+  const raw = { minutesSpoken: 11, wpm: 118, wpmRange: [110, 150], fillers: { count: 14, examples: ["um", "like"] } };
+
+  it("maps the metrics, counting hints from the meeting's own hints", () => {
+    expect(mapMetrics(raw, hints)).toEqual({ ...raw, hints: { auto: 2, manual: 1 } });
+  });
+
+  it("gives null (no panel, no invented zeros) when metrics are missing or incomplete", () => {
+    expect(mapMetrics(null, hints)).toBeNull();
+    expect(mapMetrics(undefined, hints)).toBeNull();
+    expect(mapMetrics({ ...raw, wpm: undefined }, hints)).toBeNull();
+    expect(mapMetrics({ ...raw, wpmRange: [110] }, hints)).toBeNull();
+    expect(mapMetrics({ ...raw, fillers: null }, hints)).toBeNull();
+  });
+
+  it("reaches the meeting detail, and stays null while the API sends null", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...detail("ready"), metrics: raw }))));
+    expect((await getMeeting("m1"))?.metrics?.wpm).toBe(118);
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ ...detail("ready"), metrics: null }))));
+    expect((await getMeeting("m1"))?.metrics).toBeNull();
+  });
+
+  it("keeps the stutter count of each meeting in the list", async () => {
+    const meetings = [{ id: "m1", status: "ready", startedAt: "2026-12-06T10:00:00Z", durationS: 60, hintCount: 3, stutterCount: 2 }];
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ meetings, nextCursor: null }))));
+    expect((await listMeetings())[0]?.stutterCount).toBe(2);
   });
 });

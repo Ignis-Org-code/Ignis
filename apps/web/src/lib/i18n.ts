@@ -361,6 +361,7 @@ const en = {
   // accepting a word (#65)
   hintUseIt: (n: number) => `I used this word (Alt+${n})`,
   trainFailed: "Could not save this. Try again.",
+  meetingStuckCount: (n: number) => (n === 0 ? "never stuck" : n === 1 ? "stuck once" : `stuck ${n} times`),
 } as const;
 
 type Dict = { [K in keyof typeof en]: (typeof en)[K] extends (...a: infer A) => string ? (...a: A) => string : string };
@@ -713,6 +714,7 @@ const pt: Dict = {
   profileEmail: "E-mail",
   hintUseIt: (n: number) => `Usei esta palavra (Alt+${n})`,
   trainFailed: "Não foi possível salvar. Tente de novo.",
+  meetingStuckCount: (n: number) => (n === 0 ? "nenhuma travada" : n === 1 ? "1 travada" : `${n} travadas`),
 };
 
 export const dictionaries: Record<Lang, Dict> = { en: en as unknown as Dict, pt };

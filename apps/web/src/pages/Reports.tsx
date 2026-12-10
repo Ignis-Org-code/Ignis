@@ -79,6 +79,7 @@ export function Reports() {
                       {statusLabel(r.status)}
                       {r.durationS ? ` · ${t.meetingMinutes(Math.max(1, Math.round(r.durationS / 60)))}` : ""}
                       {` · ${t.meetingHintsCount(r.hintCount)}`}
+                      {r.stutterCount !== undefined && ` · ${t.meetingStuckCount(r.stutterCount)}`}
                     </span>
                   </span>
                   {Icon.chevron}
