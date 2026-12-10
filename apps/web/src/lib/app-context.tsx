@@ -21,9 +21,6 @@ type AppState = {
   signOut: () => Promise<void>;
   /** The cookie stopped working while the person was signed in (shown once on the sign-in screen). */
   sessionExpired: boolean;
-  /** Meetings deleted in this browser. Preview only: the backend will simply stop returning them. */
-  deletedMeetings: string[];
-  markMeetingDeleted: (id: string) => void;
 };
 
 const Ctx = createContext<AppState | null>(null);
@@ -74,10 +71,6 @@ export function AppProvider({ children }: { children: ReactNode }) {
     save("ignis.lang", lang);
   }, [lang]);
 
-  const [deletedMeetings, setDeleted] = useState<string[]>(() => load<string[]>("ignis.deletedMeetings", []));
-  useEffect(() => save("ignis.deletedMeetings", deletedMeetings), [deletedMeetings]);
-  const markMeetingDeleted = useCallback((id: string) => setDeleted((d) => (d.includes(id) ? d : [...d, id])), []);
-
   const toggleTheme = useCallback(() => setTheme((t) => (t === "dark" ? "light" : "dark")), []);
   const setLang = useCallback((l: Lang) => {
     save(LANG_CHOSEN, true);
@@ -120,6 +113,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     return () => setUnauthorizedHandler(null);
   }, []);
 
+  // Deleted meetings and training marks used to be kept in the browser; the API is the source of truth now (#67, #69).
+  useEffect(() => {
+    save("ignis.deletedMeetings", null);
+    save("ignis.training", null);
+  }, []);
+
   // The cookie is the truth: a stored session without a valid cookie is dropped at start-up.
   useEffect(() => {
     if (!load<Session | null>("ignis.session", null)) return;
@@ -145,10 +144,8 @@ export function AppProvider({ children }: { children: ReactNode }) {
       refreshSession,
       signOut,
       sessionExpired,
-      deletedMeetings,
-      markMeetingDeleted,
     }),
-    [theme, toggleTheme, lang, setLang, session, signIn, refreshSession, signOut, sessionExpired, deletedMeetings, markMeetingDeleted],
+    [theme, toggleTheme, lang, setLang, session, signIn, refreshSession, signOut, sessionExpired],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
