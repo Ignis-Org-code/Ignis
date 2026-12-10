@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createLink, type LinkState } from "./socket-link";
+import { createLink, LinkRejected, type LinkState } from "./socket-link";
 
 /** Just enough of a WebSocket: the test decides when it opens and closes. */
 class FakeWs {
@@ -123,5 +123,68 @@ describe("socket link", () => {
     const p = link.start();
     FakeWs.instances[0]!.drop(1006);
     await expect(p).rejects.toThrow();
+  });
+
+  it("asks for a new address before every attempt, reconnects included (#76)", async () => {
+    let n = 0;
+    const states: LinkState[] = [];
+    const link = createLink({
+      url: async () => `ws://x/meeting?token=t${++n}`,
+      onMessage() {},
+      onState: (s) => states.push(s),
+      WebSocketImpl: FakeWs as unknown as typeof WebSocket,
+    });
+    const started = link.start();
+    await vi.waitFor(() => expect(FakeWs.instances).toHaveLength(1));
+    FakeWs.instances[0]!.open();
+    await started;
+    FakeWs.instances[0]!.drop();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWs.instances.map((w) => w.url)).toEqual(["ws://x/meeting?token=t1", "ws://x/meeting?token=t2"]);
+  });
+
+  it("counts a failed ticket as a drop and tries again", async () => {
+    let calls = 0;
+    const link = createLink({
+      url: async () => {
+        calls++;
+        if (calls === 2) throw new Error("network");
+        return "ws://x";
+      },
+      onMessage() {},
+      onState() {},
+      WebSocketImpl: FakeWs as unknown as typeof WebSocket,
+    });
+    const started = link.start();
+    await vi.waitFor(() => expect(FakeWs.instances).toHaveLength(1));
+    FakeWs.instances[0]!.open();
+    await started;
+    FakeWs.instances[0]!.drop();
+    await vi.advanceTimersByTimeAsync(1000); // ticket fails
+    expect(FakeWs.instances).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2000); // next wait, ticket works
+    expect(FakeWs.instances).toHaveLength(2);
+  });
+
+  it("stops and says rejected when the meeting can no longer be joined", async () => {
+    let calls = 0;
+    const states: LinkState[] = [];
+    const link = createLink({
+      url: async () => {
+        if (++calls > 1) throw new LinkRejected("not_live");
+        return "ws://x";
+      },
+      onMessage() {},
+      onState: (s) => states.push(s),
+      WebSocketImpl: FakeWs as unknown as typeof WebSocket,
+    });
+    const started = link.start();
+    await vi.waitFor(() => expect(FakeWs.instances).toHaveLength(1));
+    FakeWs.instances[0]!.open();
+    await started;
+    FakeWs.instances[0]!.drop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(states.at(-1)).toBe("rejected");
+    expect(FakeWs.instances).toHaveLength(1);
   });
 });
