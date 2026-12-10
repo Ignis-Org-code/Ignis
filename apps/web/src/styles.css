@@ -343,6 +343,12 @@ select {
   border-radius: var(--r-sm);
   background: var(--surface-2);
 }
+.caps-notice {
+  list-style: none;
+  display: grid;
+  gap: var(--s2);
+  margin-bottom: var(--s3);
+}
 
 /* ---------- sign in ---------- */
 .auth {

@@ -336,6 +336,10 @@ const en = {
   comingSoonBody: "This page isn't in the web app yet. It's planned for a later release.",
   backToOverview: "Back to overview",
   notFound: "There's no page at this address.",
+  // server capabilities (#71)
+  capsHintsOff: "Word suggestions are switched off on this server, so no words will show up during the meeting.",
+  capsSummaryOff: "The summary and improvements will not be made after this meeting (no AI on this server).",
+  capsSttFake: "Test transcription: this server does not really listen, so the transcript will be sample text.",
 } as const;
 
 type Dict = { [K in keyof typeof en]: (typeof en)[K] extends (...a: infer A) => string ? (...a: A) => string : string };
@@ -666,6 +670,9 @@ const pt: Dict = {
   comingSoonBody: "Esta página ainda não está no app web. Ela está prevista para uma próxima versão.",
   backToOverview: "Voltar à visão geral",
   notFound: "Não há nenhuma página neste endereço.",
+  capsHintsOff: "As sugestões de palavra estão desligadas neste servidor, então nenhuma palavra vai aparecer durante a reunião.",
+  capsSummaryOff: "O resumo e as melhorias não serão gerados depois desta reunião (sem IA neste servidor).",
+  capsSttFake: "Transcrição de teste: este servidor não escuta de verdade, então a transcrição será um texto de exemplo.",
 };
 
 export const dictionaries: Record<Lang, Dict> = { en: en as unknown as Dict, pt };
