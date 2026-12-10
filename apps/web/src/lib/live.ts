@@ -10,6 +10,7 @@
 import { CaptureError, createSilenceWatch, micErrorCode } from "./capture";
 import { ApiError, http } from "./http";
 import { pushToast, setMeeting, updateMeeting, type LiveHint } from "./ignis";
+import { markUsed } from "./live-hint";
 import { createLink, LinkRejected, type Link, type LinkState } from "./socket-link";
 
 type Event =
@@ -256,13 +257,18 @@ function handle(ev: Event, meetingId: string) {
       if (typeof ev.elapsedMs === "number") updateMeeting((m) => ({ ...m, startedAt: Date.now() - ev.elapsedMs! }));
       break;
     case "segment.partial":
-      updateMeeting((m) => ({ ...m, partial: { ...m.partial, [ev.speaker]: ev.text } }));
+      updateMeeting((m) => ({
+        ...m,
+        partial: { ...m.partial, [ev.speaker]: ev.text },
+        meSpokeAt: ev.speaker === "me" ? Date.now() : m.meSpokeAt,
+      }));
       break;
     case "segment.final":
       updateMeeting((m) => ({
         ...m,
         segments: [...m.segments, ev.segment],
         partial: { ...m.partial, [ev.segment.speaker]: undefined },
+        meSpokeAt: ev.segment.speaker === "me" ? Date.now() : m.meSpokeAt,
       }));
       break;
     case "hint.started":
@@ -280,6 +286,7 @@ function handle(ev: Event, meetingId: string) {
           others: rest.map((r) => ({ suggestion: r.suggestion, gloss: r.gloss_pt })),
           trigger: h.trigger,
           atMs: h.atMs,
+          shownAt: Date.now(),
         };
         return { ...m, finding: false, hints: [...m.hints, hint] };
       });
@@ -356,9 +363,15 @@ export function askForHint() {
   link?.send(JSON.stringify({ type: "hint.request" }));
 }
 
-/** The person used a suggestion. */
-export function acceptHint(hintId: string) {
-  link?.send(JSON.stringify({ type: "hint.accept", hintId }));
+/** The person used a suggestion (or one of its alternatives): remember it and tell the server once. */
+export function acceptHint(hintId: string, word: string) {
+  let changed = false;
+  updateMeeting((m) => {
+    const next = markUsed(m, hintId, word);
+    changed = !!next;
+    return next ?? m;
+  });
+  if (changed) link?.send(JSON.stringify({ type: "hint.accept", hintId }));
 }
 
 /** Stops listening and asks the server to close the meeting and queue the summary. */
