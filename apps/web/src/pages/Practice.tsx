@@ -325,12 +325,11 @@ function QuickPractice({ onAgain, onExit }: { onAgain: () => void; onExit: () =>
   );
 }
 
-export function Placeholder({ title }: { title: string }) {
+export function NotFound() {
   const { t } = useApp();
   return (
     <>
-      <PageHead title={title} />
-      <p className="empty">{t.comingSoonBody}</p>
+      <PageHead title={t.notFound} />
       <a className="btn small-btn" href={href("overview")}>
         {t.backToOverview}
       </a>

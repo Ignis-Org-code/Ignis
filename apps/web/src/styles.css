@@ -321,6 +321,31 @@ select {
   white-space: nowrap;
 }
 .invalid,
+.password-field {
+  position: relative;
+}
+.password-field .input {
+  padding-right: 48px;
+}
+/* Edge draws its own eye; keep only ours. */
+.password-field .input::-ms-reveal {
+  display: none;
+}
+.password-toggle {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.password-toggle:hover {
+  color: var(--fg);
+}
 .input.invalid {
   border-color: var(--orange);
 }
@@ -539,22 +564,7 @@ select {
   overflow-y: auto;
   padding: var(--s4) var(--s3);
 }
-.nav-group + .nav-group {
-  margin-top: var(--s5);
-}
-.nav-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  padding: 0 var(--s3) var(--s2);
-  font-size: var(--t-xs);
-  font-weight: 600;
-  color: var(--muted);
-}
-.nav-title span {
-  font-weight: 400;
-}
-.nav-group a {
+.nav-list a {
   display: block;
   padding: 7px var(--s3);
   border-radius: var(--r-sm);
@@ -562,10 +572,10 @@ select {
   text-decoration: none;
   border-left: 2px solid transparent;
 }
-.nav-group a:hover {
+.nav-list a:hover {
   background: var(--surface-2);
 }
-.nav-group a[aria-current="page"] {
+.nav-list a[aria-current="page"] {
   background: var(--surface-2);
   border-left-color: var(--orange);
   font-weight: 600;
