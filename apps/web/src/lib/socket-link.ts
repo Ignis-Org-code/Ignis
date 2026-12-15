@@ -6,10 +6,25 @@
 /** Close codes the API uses to say "this meeting cannot continue here": do not retry. */
 export const FINAL_CLOSE_CODES = new Set([4404, 4409, 4410]);
 
+/**
+ * Thrown by `url()` when the meeting can no longer be joined (deleted, or no longer live):
+ * the link stops and reports "rejected" instead of retrying.
+ */
+export class LinkRejected extends Error {
+  constructor(readonly reason: string) {
+    super(reason);
+    this.name = "LinkRejected";
+  }
+}
+
 export type LinkState = "connecting" | "open" | "reconnecting" | "lost" | "rejected" | "closed";
 
 export type LinkOptions = {
-  url: () => string;
+  /**
+   * Address of the socket. Called before every attempt, so it can fetch a fresh one-time ticket.
+   * If it fails the attempt counts as a dropped connection; `LinkRejected` stops the link.
+   */
+  url: () => string | Promise<string>;
   onMessage: (data: string) => void;
   onState: (state: LinkState, info?: { code?: number }) => void;
   /** Waits between attempts, last one repeated. */
@@ -40,9 +55,36 @@ export function createLink(opts: LinkOptions): Link {
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const open = (first: boolean) =>
+  // A plain string connects right away; a promise (a ticket being fetched) is awaited first.
+  function open(first: boolean): Promise<void> {
+    let url: string | Promise<string>;
+    try {
+      url = opts.url();
+    } catch (err) {
+      return failed(err, first);
+    }
+    if (typeof url === "string") return connect(url, first);
+    return url.then(
+      (u) => (stopped ? undefined : connect(u, first)),
+      (err: unknown) => failed(err, first),
+    );
+  }
+
+  /** The address could not be had: stop for good, fail the first start, or count it as a drop. */
+  function failed(err: unknown, first: boolean): Promise<void> {
+    if (err instanceof LinkRejected) {
+      stopped = true;
+      if (!first) opts.onState("rejected");
+      return Promise.reject(err);
+    }
+    if (first) return Promise.reject(err instanceof Error ? err : new Error("socket"));
+    retry();
+    return Promise.resolve();
+  }
+
+  const connect = (url: string, first: boolean) =>
     new Promise<void>((resolve, reject) => {
-      const sock = new WS(opts.url());
+      const sock = new WS(url);
       sock.binaryType = "arraybuffer";
       ws = sock;
       let opened = false;

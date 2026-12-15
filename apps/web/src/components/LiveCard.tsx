@@ -4,9 +4,10 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useApp } from "../lib/app-context";
-import { useIgnis, type LiveMeeting } from "../lib/ignis";
+import { getMeetingNow, useIgnis, type LiveMeeting } from "../lib/ignis";
 import { liveErrorText } from "../lib/live-errors";
-import { askForHint, endMeeting } from "../lib/live";
+import { acceptHint, askForHint, endMeeting } from "../lib/live";
+import { hintChoices, visibleHint } from "../lib/live-hint";
 import { FlameMark, type FlameState } from "./IgnisPresence";
 
 type PipApi = { requestWindow(o?: { width?: number; height?: number }): Promise<Window>; window: Window | null };
@@ -39,7 +40,7 @@ export async function keepCardOnTop() {
   const api = window.documentPictureInPicture;
   if (!api || pipWin) return;
   try {
-    const w = await api.requestWindow({ width: 300, height: 112 });
+    const w = await api.requestWindow({ width: 300, height: 148 });
     // The new window starts blank: give it the app's fonts and styles.
     document.head.querySelectorAll('style, link[rel="stylesheet"]').forEach((n) => w.document.head.appendChild(n.cloneNode(true)));
     w.document.documentElement.dataset.theme = document.documentElement.dataset.theme ?? "dark";
@@ -87,6 +88,22 @@ export function MeetingLayer() {
   useEffect(() => {
     if (!meeting) closeOnTop();
   }, [meeting]);
+
+  // Alt+1 uses the main suggestion, Alt+2 and Alt+3 the alternatives, in this page and in the on-top window.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!e.altKey || e.ctrlKey || e.metaKey || !/^Digit[1-3]$/.test(e.code)) return;
+      const m = getMeetingNow();
+      const h = m && visibleHint(m, Date.now());
+      const choice = h && hintChoices(h)[Number(e.code.slice(5)) - 1];
+      if (!h || !choice) return;
+      e.preventDefault();
+      acceptHint(h.id, choice.suggestion);
+    };
+    const targets = [window, ...(win ? [win] : [])];
+    targets.forEach((w) => w.addEventListener("keydown", onKey));
+    return () => targets.forEach((w) => w.removeEventListener("keydown", onKey));
+  }, [win]);
 
   if (!meeting) return null;
   if (win) return createPortal(<LiveCard m={meeting} onTop />, win.document.body);
@@ -139,8 +156,8 @@ const icons = {
 function LiveCard({ m, onTop }: { m: LiveMeeting; onTop: boolean }) {
   const { t } = useApp();
   const now = useNow(1000);
-  const latest = m.hints[m.hints.length - 1];
-  const fresh = !!latest && now - (m.startedAt + latest.atMs) < 3500;
+  const shown = visibleHint(m, now);
+  const fresh = !!shown && now - shown.shownAt < 3500;
   const flame: FlameState = m.finding ? "thinking" : fresh ? "found" : "listening";
   const pinnable = !onTop && canKeepOnTop();
 
@@ -168,19 +185,35 @@ function LiveCard({ m, onTop }: { m: LiveMeeting; onTop: boolean }) {
         </button>
       </header>
 
-      <div className="live-word">
-        {latest ? (
-          <p key={latest.id} className={`live-hint ${m.finding ? "dim" : ""}`}>
-            <span className="live-suggestion" lang="en">
-              {latest.suggestion}
-            </span>
-            <span className="live-gloss">
-              {latest.gloss}
-              {latest.trigger === "manual" && <span className="live-asked">{t.liveAsked}</span>}
-            </span>
-          </p>
+      <div className="live-word" aria-live="polite">
+        {shown ? (
+          <div key={shown.id} className={`live-hint ${m.finding ? "dim" : ""}`}>
+            {hintChoices(shown).map((c, i) => {
+              const used = shown.used === c.suggestion;
+              return (
+                <button
+                  key={c.suggestion}
+                  type="button"
+                  className={`${i === 0 ? "live-choice main" : "live-choice alt"} ${used ? "used" : ""}`}
+                  onClick={() => acceptHint(shown.id, c.suggestion)}
+                  aria-pressed={used}
+                  disabled={!!shown.used && !used}
+                  title={t.hintUseIt(i + 1)}
+                >
+                  <span className="live-suggestion" lang="en">
+                    {c.suggestion}
+                  </span>
+                  <span className="live-gloss">
+                    {c.gloss}
+                    {used && <span className="live-used"> ✓ {t.hintUsed}</span>}
+                    {i === 0 && shown.trigger === "manual" && <span className="live-asked">{t.liveAsked}</span>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
         ) : (
-          <p className="live-empty">{m.finding ? "" : t.liveEmpty}</p>
+          <p className="live-empty">{m.finding ? `${t.thinkingHint}…` : t.liveEmpty}</p>
         )}
       </div>
 

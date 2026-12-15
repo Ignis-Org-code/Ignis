@@ -319,37 +319,41 @@ function Transcript({ m }: { m: MeetingDetail }) {
   );
 }
 
-/** "Train this" toggle on one correction (E5-4 → E6-4). Remembered in the browser until the API exists. */
-export function TrainToggle({ improvementId }: { improvementId: string }) {
+/**
+ * "Train this" on one correction (E5-4 → E6-4). Starts from `markedForTraining` as the API sent it.
+ * If saving fails the toggle goes back and says so.
+ */
+export function TrainToggle({ improvementId, initial }: { improvementId: string; initial: boolean }) {
   const { t } = useApp();
-  const key = "ignis.training";
-  const read = (): string[] => {
-    try {
-      return JSON.parse(localStorage.getItem(key) ?? "[]") as string[];
-    } catch {
-      return [];
-    }
-  };
-  const [on, setOn] = useState(() => read().includes(improvementId));
+  const [on, setOn] = useState(initial);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function toggle() {
     const next = !on;
+    setOn(next); // show it right away
     setBusy(true);
-    await markForTraining(improvementId, next);
+    setFailed(false);
     try {
-      const ids = read().filter((x) => x !== improvementId);
-      localStorage.setItem(key, JSON.stringify(next ? [...ids, improvementId] : ids));
+      await markForTraining(improvementId, next);
     } catch {
-      /* storage unavailable: keep the on-screen state only */
+      setOn(!next);
+      setFailed(true);
+    } finally {
+      setBusy(false);
     }
-    setOn(next);
-    setBusy(false);
   }
 
   return (
-    <button type="button" className={`btn train-btn ${on ? "on" : ""}`} aria-pressed={on} disabled={busy} onClick={toggle}>
-      {on ? `✓ ${t.inTraining}` : t.trainThis}
-    </button>
+    <>
+      <button type="button" className={`btn train-btn ${on ? "on" : ""}`} aria-pressed={on} disabled={busy} onClick={toggle}>
+        {on ? `✓ ${t.inTraining}` : t.trainThis}
+      </button>
+      {failed && (
+        <p className="error small" role="alert">
+          {t.trainFailed}
+        </p>
+      )}
+    </>
   );
 }

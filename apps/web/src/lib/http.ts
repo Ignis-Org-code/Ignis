@@ -11,6 +11,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly code: string,
     readonly retryAfterS?: number,
+    /** Validation problems from a 400, as "field: message" (for example "name: Too small"). */
+    readonly issues: string[] = [],
   ) {
     super(code);
     this.name = "ApiError";
@@ -26,7 +28,7 @@ export function setUnauthorizedHandler(fn: (() => void) | null) {
   onUnauthorized = fn;
 }
 
-export async function http<T>(method: "GET" | "POST" | "DELETE", path: string, body?: unknown): Promise<T> {
+export async function http<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {
   let res: Response;
   try {
     res = await fetch(`/api${path}`, {
@@ -39,11 +41,12 @@ export async function http<T>(method: "GET" | "POST" | "DELETE", path: string, b
     throw new ApiError(0, "network");
   }
   if (res.status === 204) return undefined as T;
-  const data = (await res.json().catch(() => ({}))) as { error?: string } & T;
+  const data = (await res.json().catch(() => ({}))) as { error?: string; issues?: unknown } & T;
   if (!res.ok) {
     if (res.status === 401 && !QUIET_401.has(path)) onUnauthorized?.();
     const wait = Number(res.headers.get("retry-after"));
-    throw new ApiError(res.status, data.error ?? "request_failed", Number.isFinite(wait) && wait > 0 ? wait : undefined);
+    const issues = Array.isArray(data.issues) ? data.issues.filter((i): i is string => typeof i === "string") : [];
+    throw new ApiError(res.status, data.error ?? "request_failed", Number.isFinite(wait) && wait > 0 ? wait : undefined, issues);
   }
   return data;
 }

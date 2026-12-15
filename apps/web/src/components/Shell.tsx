@@ -8,56 +8,24 @@ import { Prefs } from "./Prefs";
 import { IgnisPresence } from "./IgnisPresence";
 import { MeetingLayer } from "./LiveCard";
 
-type Item = { path: string; label: string };
-
-export function useNav() {
+/** The menu: only pages that exist. Profile, privacy and sign-out sit in the drawer's foot. */
+function useNav() {
   const { t, session } = useApp();
-  const groups: { title: string; note?: string; items: Item[] }[] = [
-    {
-      title: t.groupYou,
-      items: [
-        { path: "overview", label: t.navOverview },
-        { path: "words", label: t.navWords },
-        { path: "reports", label: t.navReports },
-        { path: "practice", label: t.navPractice },
-        { path: "profile", label: t.navProfile },
-        { path: "transcripts", label: t.navTranscripts },
-        { path: "voice", label: t.navVoice },
-        { path: "calendar", label: t.navCalendar },
-        { path: "data", label: t.navData },
-      ],
-    },
-    {
-      title: t.groupMeetings,
-      items: [
-        { path: "join", label: t.navJoinRoom },
-        { path: "invite", label: t.navInviteGuest },
-      ],
-    },
+  const items = [
+    { path: "overview", label: t.navOverview },
+    { path: "join", label: t.navJoinRoom },
+    { path: "reports", label: t.navReports },
+    { path: "words", label: t.navWords },
+    { path: "practice", label: t.navPractice },
   ];
-  if (session?.isAdmin) {
-    groups.push({
-      title: t.groupCompany,
-      note: t.companyAdminsOnly,
-      items: [
-        { path: "team", label: t.navTeam },
-        { path: "members", label: t.navMembers },
-        { path: "glossary", label: t.navGlossary },
-        { path: "connections", label: t.navConnections },
-        { path: "audit", label: t.navAudit },
-        { path: "regions", label: t.navRegions },
-        { path: "costs", label: t.navCosts },
-        { path: "billing", label: t.navBilling },
-      ],
-    });
-  }
-  return groups;
+  if (session?.isAdmin) items.push({ path: "costs", label: t.navCosts });
+  return items;
 }
 
 export function Shell({ current, children }: { current: string; children: ReactNode }) {
   const { t, signOut, session } = useApp();
   const [open, setOpen] = useState(false);
-  const groups = useNav();
+  const items = useNav();
   const drawerRef = useRef<HTMLElement>(null);
   const toggleRef = useRef<HTMLButtonElement>(null);
   const { toasts } = useIgnis();
@@ -116,26 +84,21 @@ export function Shell({ current, children }: { current: string; children: ReactN
       <div className={`scrim ${open ? "show" : ""}`} onClick={() => setOpen(false)} aria-hidden="true" />
       <nav id="nav-drawer" ref={drawerRef} className={`drawer ${open ? "open" : ""}`} aria-label={t.menu} inert={!open}>
         <div className="drawer-scroll">
-          {groups.map((g) => (
-            <div className="nav-group" key={g.title}>
-              <p className="nav-title">
-                {g.title}
-                {g.note && <span>{g.note}</span>}
-              </p>
-              <ul>
-                {g.items.map((it) => (
-                  <li key={it.path}>
-                    <a href={href(it.path)} aria-current={current === it.path ? "page" : undefined}>
-                      {it.label}
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
+          <ul className="nav-list">
+            {items.map((it) => (
+              <li key={it.path}>
+                <a href={href(it.path)} aria-current={current === it.path ? "page" : undefined}>
+                  {it.label}
+                </a>
+              </li>
+            ))}
+          </ul>
         </div>
         <div className="drawer-foot">
           {session && <p className="muted small">{session.email}</p>}
+          <a className="link-btn" href={href("profile")} aria-current={current === "profile" ? "page" : undefined}>
+            {t.navProfile}
+          </a>
           <a className="link-btn" href={href("privacy")} aria-current={current === "privacy" ? "page" : undefined}>
             {t.privacy}
           </a>

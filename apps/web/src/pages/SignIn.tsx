@@ -2,7 +2,8 @@ import { useState, type FormEvent } from "react";
 import { useApp } from "../lib/app-context";
 import { login, signup } from "../lib/api";
 import { ApiError, isUnreachable } from "../lib/http";
-import { Wordmark } from "../components/bits";
+import { sessionFromMe } from "../lib/profile";
+import { Icon, Wordmark } from "../components/bits";
 import { Prefs } from "../components/Prefs";
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -13,6 +14,7 @@ export function SignIn() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -25,7 +27,7 @@ export function SignIn() {
     setError("");
     try {
       const me = mode === "login" ? await login(addr, password) : await signup(addr, password, name.trim() || undefined);
-      signIn({ email: me.email, firstName: me.name?.split(" ")[0] ?? me.email.split("@")[0] ?? "", isAdmin: me.isAdmin });
+      signIn(sessionFromMe(me));
     } catch (err) {
       const code = err instanceof ApiError ? err.code : "";
       setError(
@@ -85,19 +87,34 @@ export function SignIn() {
           <label className="field-label" htmlFor="password">
             {t.authPassword}
           </label>
-          <input
-            id="password"
-            className={`input ${error ? "invalid" : ""}`}
-            type="password"
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            value={password}
-            aria-invalid={!!error}
-            aria-describedby={error ? "auth-err" : undefined}
-            onChange={(e) => {
-              setPassword(e.target.value);
-              setError("");
-            }}
-          />
+          <div className="password-field">
+            <input
+              id="password"
+              className={`input ${error ? "invalid" : ""}`}
+              type={showPassword ? "text" : "password"}
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              value={password}
+              aria-invalid={!!error}
+              aria-describedby={error ? "auth-err" : undefined}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setError("");
+              }}
+            />
+            <button
+              type="button"
+              className="password-toggle"
+              aria-controls="password"
+              aria-label={showPassword ? t.authHidePassword : t.authShowPassword}
+              title={showPassword ? t.authHidePassword : t.authShowPassword}
+              onClick={() => setShowPassword((s) => !s)}
+            >
+              {showPassword ? Icon.eyeOff : Icon.eye}
+            </button>
+          </div>
           {error && (
             <p id="auth-err" className="error" role="alert">
               {error}
@@ -114,6 +131,7 @@ export function SignIn() {
               className="link-btn"
               onClick={() => {
                 setMode(mode === "login" ? "signup" : "login");
+                setShowPassword(false);
                 setError("");
               }}
             >

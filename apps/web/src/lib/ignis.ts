@@ -13,6 +13,10 @@ export type LiveHint = {
   others: { suggestion: string; gloss: string }[];
   trigger: "auto" | "manual";
   atMs: number;
+  /** When the card received it (Date.now()), to hide it after a few seconds. */
+  shownAt: number;
+  /** The word the person said they used (the suggestion or an alternative). */
+  used?: string;
 };
 
 export type LiveSegment = { id: string; speaker: "me" | "others"; text: string; startMs: number };
@@ -26,6 +30,8 @@ export type LiveMeeting = {
   finding: boolean;
   /** Finished sentences, in order. */
   segments: LiveSegment[];
+  /** Last time words from the person's own microphone arrived (hides the hint: they are talking again). */
+  meSpokeAt?: number;
   /** The sentence being said right now on each channel (replaced as the words arrive). */
   partial: { me?: string; others?: string };
   /**
@@ -78,6 +84,9 @@ export async function think<V>(kind: JobKind, work: Promise<V>): Promise<V> {
 
 // ---- Live meeting --------------------------------------------------------------
 // The state is written by lib/live.ts (microphone + socket); the card and the room page only read it.
+
+/** The live meeting right now, for code outside React (keyboard shortcuts). */
+export const getMeetingNow = () => state.meeting;
 
 export function setMeeting(next: LiveMeeting | null) {
   set({ meeting: next });
