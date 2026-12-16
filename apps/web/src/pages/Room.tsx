@@ -1,6 +1,6 @@
 // Join a room: starts Ignis for a meeting. The live card opens on top of the call and the words
 // show up here as they are said.
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useApp } from "../lib/app-context";
 import { useIgnis, type LiveMeeting } from "../lib/ignis";
 import { watchMeeting } from "../lib/watch";
@@ -169,6 +169,18 @@ function LiveTranscript({ m }: { m: LiveMeeting }) {
   const { t } = useApp();
   const who = (s: "me" | "others") => (s === "me" ? t.liveMe : t.liveOthers);
   const partials = (["me", "others"] as const).flatMap((s) => (m.partial[s] ? [{ speaker: s, text: m.partial[s]! }] : []));
+  // Keep the newest words in view. Scrolling up to reread pauses this; going back to the end resumes it.
+  const listRef = useRef<HTMLOListElement>(null);
+  const follow = useRef(true);
+  useLayoutEffect(() => {
+    const el = listRef.current;
+    if (el && follow.current) el.scrollTop = el.scrollHeight;
+  }, [m.segments, m.partial]);
+  // The box can start below the fold on short screens: bring it into view once, when the first words arrive.
+  const empty = m.segments.length === 0 && partials.length === 0;
+  useEffect(() => {
+    if (!empty) listRef.current?.scrollIntoView({ block: "nearest" });
+  }, [empty]);
   return (
     <section className="panel" aria-labelledby="live-tr-h">
       <h2 id="live-tr-h" className="panel-title">
@@ -184,10 +196,18 @@ function LiveTranscript({ m }: { m: LiveMeeting }) {
           {liveErrorText(t, m.error)} <ErrorAction code={m.error} />
         </div>
       )}
-      {m.segments.length === 0 && partials.length === 0 ? (
+      {empty ? (
         <p className="muted small">{t.liveNothingYet}</p>
       ) : (
-        <ol className="transcript" aria-live="polite">
+        <ol
+          ref={listRef}
+          className="transcript live"
+          aria-live="polite"
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+          }}
+        >
           {m.segments.map((s) => (
             <li key={s.id} className={s.speaker}>
               <span className="who small">{who(s.speaker)}</span>
