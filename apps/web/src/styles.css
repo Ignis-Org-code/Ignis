@@ -815,6 +815,13 @@ select {
   display: grid;
   gap: var(--s2);
 }
+.panel .report-list {
+  margin-top: var(--s3);
+}
+.see-all {
+  margin-top: var(--s3);
+  font-size: var(--t-sm);
+}
 .back-link {
   display: inline-flex;
   align-items: center;

@@ -3,12 +3,13 @@ import { useApp } from "../lib/app-context";
 import { dismissToast, useIgnis } from "../lib/ignis";
 import { watcher } from "../lib/watch";
 import { href } from "../lib/router";
+import { isComingLater } from "../lib/features";
 import { Icon, Wordmark } from "./bits";
 import { Prefs } from "./Prefs";
 import { IgnisPresence } from "./IgnisPresence";
 import { MeetingLayer } from "./LiveCard";
 
-/** The menu: only pages that exist. Profile, privacy and sign-out sit in the drawer's foot. */
+/** The menu: only pages that exist and are offered now. Profile, privacy and sign-out sit in the drawer's foot. */
 function useNav() {
   const { t, session } = useApp();
   const items = [
@@ -19,7 +20,7 @@ function useNav() {
     { path: "practice", label: t.navPractice },
   ];
   if (session?.isAdmin) items.push({ path: "costs", label: t.navCosts });
-  return items;
+  return items.filter((it) => !isComingLater(it.path));
 }
 
 export function Shell({ current, children }: { current: string; children: ReactNode }) {
