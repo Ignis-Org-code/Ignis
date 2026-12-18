@@ -55,8 +55,8 @@ export function loadPrompt(name: string, vars: Record<string, string> = {}): str
 export const PROMPT_NAMES = ["hint.v1", "summary.v1", "improvements.v1"];
 export const preloadPrompts = () => PROMPT_NAMES.forEach((n) => loadPrompt(n));
 
-export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; smartModel: string }): Llm {
-  const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 2, timeout: 60_000 });
+export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; smartModel: string; fetch?: typeof fetch }): Llm {
+  const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 2, timeout: 60_000, fetch: opts.fetch });
 
   return {
     async json<T>(req: LlmRequest<T>): Promise<T> {
@@ -68,7 +68,11 @@ export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; sm
         messages: [{ role: "user" as const, content: req.input }],
         output_config: { effort: req.effort ?? "low", format: { type: "json_schema" as const, schema: req.jsonSchema } },
       };
-      const opts2 = { timeout: req.timeoutMs, maxRetries: req.maxRetries };
+      // Only set what the caller chose: the SDK rejects an explicit `undefined` ("timeout must be an integer").
+      const opts2 = {
+        ...(req.timeoutMs !== undefined && { timeout: req.timeoutMs }),
+        ...(req.maxRetries !== undefined && { maxRetries: req.maxRetries }),
+      };
       let message;
       try {
         // The smart model can decline on a safety classifier; let the API retry on its fallback model.
