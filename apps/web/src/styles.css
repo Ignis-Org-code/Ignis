@@ -1140,6 +1140,11 @@ select {
   max-height: 28rem;
   overflow-y: auto;
 }
+.transcript.live {
+  height: min(28rem, 55vh); /* fixed, so the newest words stay on screen as the conversation grows */
+  align-content: start;
+  scroll-margin-bottom: var(--s4);
+}
 .transcript li {
   max-width: 85%;
   padding: var(--s2) var(--s3);
