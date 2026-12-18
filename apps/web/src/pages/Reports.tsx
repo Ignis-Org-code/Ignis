@@ -5,13 +5,13 @@ import { go, href } from "../lib/router";
 import { Icon, PageHead } from "../components/bits";
 import { MeetingSections, TrainToggle, useMeeting } from "./Meeting";
 import { improvementLabel, isSpeechHabit } from "../lib/categories";
+import { trainingOn } from "../lib/features";
 
 // Set just before navigating back to the list, so the list can confirm the deletion once.
 let justDeleted = false;
 
 export function Reports() {
   const { t } = useApp();
-  const fmt = useLocaleDate();
   const [state, setState] = useState<{ s: "loading" } | { s: "error" } | { s: "ok"; items: MeetingListItem[] }>({ s: "loading" });
   const [deletedNote] = useState(() => justDeleted);
   const [tick, setTick] = useState(0);
@@ -34,15 +34,6 @@ export function Reports() {
     const timer = setInterval(() => setTick((n) => n + 1), 5000);
     return () => clearInterval(timer);
   }, [pending]);
-
-  const statusLabel = (s: MeetingListItem["status"]) =>
-    s === "ready"
-      ? t.meetingStatusReady
-      : s === "failed"
-        ? t.meetingStatusFailed
-        : s === "live"
-          ? t.meetingStatusLive
-          : t.meetingStatusProcessing;
 
   return (
     <>
@@ -71,24 +62,41 @@ export function Reports() {
         ) : (
           <ul className="report-list">
             {state.items.map((r) => (
-              <li key={r.id}>
-                <a className="report-row" href={href(`reports/${r.id}`)}>
-                  <span>
-                    <b>{fmt(r.startedAt)}</b>
-                    <span className="muted small">
-                      {statusLabel(r.status)}
-                      {r.durationS ? ` · ${t.meetingMinutes(Math.max(1, Math.round(r.durationS / 60)))}` : ""}
-                      {` · ${t.meetingHintsCount(r.hintCount)}`}
-                      {r.stutterCount !== undefined && ` · ${t.meetingStuckCount(r.stutterCount)}`}
-                    </span>
-                  </span>
-                  {Icon.chevron}
-                </a>
-              </li>
+              <MeetingRow key={r.id} m={r} />
             ))}
           </ul>
         ))}
     </>
+  );
+}
+
+/** One meeting in a list: when, status, length and hints. Opens its report. Also used on Overview. */
+export function MeetingRow({ m }: { m: MeetingListItem }) {
+  const { t } = useApp();
+  const fmt = useLocaleDate();
+  const status =
+    m.status === "ready"
+      ? t.meetingStatusReady
+      : m.status === "failed"
+        ? t.meetingStatusFailed
+        : m.status === "live"
+          ? t.meetingStatusLive
+          : t.meetingStatusProcessing;
+  return (
+    <li>
+      <a className="report-row" href={href(`reports/${m.id}`)}>
+        <span>
+          <b>{fmt(m.startedAt)}</b>
+          <span className="muted small">
+            {status}
+            {m.durationS ? ` · ${t.meetingMinutes(Math.max(1, Math.round(m.durationS / 60)))}` : ""}
+            {` · ${t.meetingHintsCount(m.hintCount)}`}
+            {m.stutterCount !== undefined && ` · ${t.meetingStuckCount(m.stutterCount)}`}
+          </span>
+        </span>
+        {Icon.chevron}
+      </a>
+    </li>
   );
 }
 
@@ -180,7 +188,7 @@ export function ReportDetail({ id }: { id: string }) {
           <h2 id="fix-h" className="panel-title">
             {t.putRight}
           </h2>
-          <p className="muted small">{t.trainNote}</p>
+          {trainingOn && <p className="muted small">{t.trainNote}</p>}
           <ol className="corrections">
             {fixes.map((c) => {
               const label = improvementLabel(c, lang);
@@ -206,7 +214,7 @@ export function ReportDetail({ id }: { id: string }) {
                     </p>
                   )}
                   <p className="explain">{c.explanation}</p>
-                  <TrainToggle improvementId={c.id} initial={c.markedForTraining} />
+                  {trainingOn && <TrainToggle improvementId={c.id} initial={c.markedForTraining} />}
                 </li>
               );
             })}

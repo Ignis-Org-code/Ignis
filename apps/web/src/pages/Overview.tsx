@@ -1,15 +1,39 @@
-import { useApp, useLocaleDate } from "../lib/app-context";
-import { BarChart } from "../components/BarChart";
+// Overview: the person's real meetings (GET /meetings). How words move, the words needed and recurring
+// mistakes come back here with My words and Practice (src/lib/features.ts).
+import { useEffect, useState } from "react";
+import { useApp } from "../lib/app-context";
+import { listMeetings, type MeetingListItem } from "../lib/api";
 import { href } from "../lib/router";
-import { getOverview, getWords, isNewAccount, wordById } from "../lib/insights";
-import { Icon, StageMeter, stageName } from "../components/bits";
+import { isoWeek } from "../lib/insights";
+import { weekStats } from "../lib/overview";
+import { Icon } from "../components/bits";
+import { MeetingRow } from "./Reports";
+
+const RECENT = 5;
 
 export function Overview() {
-  const { t, session, lang } = useApp();
-  const fmt = useLocaleDate();
-  const week = getOverview();
-  const weeks = (k: "hesitations" | "fillers") => week.weekly.map((w) => ({ key: w.week, label: w.week.slice(-3), value: w[k] }));
+  const { t, session } = useApp();
   const name = session?.firstName?.trim();
+  const [state, setState] = useState<{ s: "loading" } | { s: "error" } | { s: "ok"; items: MeetingListItem[] }>({ s: "loading" });
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    listMeetings(100)
+      .then((items) => live && setState({ s: "ok", items }))
+      // Keep what is on screen if a refresh fails; only the first load shows the error.
+      .catch(() => live && setState((cur) => (cur.s === "ok" ? cur : { s: "error" })));
+    return () => {
+      live = false;
+    };
+  }, [tick]);
+
+  // A meeting still being summarized (or left open) refreshes on its own, like on Reports.
+  const pending = state.s === "ok" && state.items.some((m) => m.status === "processing" || m.status === "live");
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setInterval(() => setTick((n) => n + 1), 5000);
+    return () => clearInterval(timer);
+  }, [pending]);
 
   const head = (
     <header className="page-head">
@@ -18,8 +42,32 @@ export function Overview() {
     </header>
   );
 
-  // A new account has no meetings, words or stats yet: one clear empty state instead of empty panels.
-  if (isNewAccount(week, getWords())) {
+  if (state.s === "loading")
+    return (
+      <>
+        {head}
+        <p className="notice loading-note" role="status">
+          {t.loadingMeeting}
+        </p>
+      </>
+    );
+
+  if (state.s === "error")
+    return (
+      <>
+        {head}
+        <div className="error-box" role="alert">
+          {t.reportsLoadFailed}{" "}
+          <button type="button" className="link-btn" onClick={() => (setState({ s: "loading" }), setTick((n) => n + 1))}>
+            {t.retry}
+          </button>
+        </div>
+        <GoTo />
+      </>
+    );
+
+  // No meetings yet: one clear empty state instead of empty panels.
+  if (state.items.length === 0)
     return (
       <>
         {head}
@@ -32,121 +80,43 @@ export function Overview() {
         <GoTo />
       </>
     );
-  }
 
+  const week = weekStats(state.items);
   return (
     <>
       {head}
 
-      <div className="overview-grid">
-        <section className="panel week" aria-labelledby="week-h">
-          <div className="row-between">
-            <h2 id="week-h" className="panel-title">
-              {t.thisWeek}
-            </h2>
-            <span className="muted small">{week.weekLabel}</span>
-          </div>
-          <div className="count-row">
-            <p className="big-count">
-              <span>{week.meetings}</span> {t.meetingsWithIgnis}
-            </p>
-            <p className="big-count">
-              <span>{week.minutesSpoken}</span> {t.minutesSpeaking}
-            </p>
-          </div>
-
-          <h3 className="sub-title">{t.howWordsMoved}</h3>
-          {week.moves.length === 0 ? (
-            <p className="muted small">{t.noMovesThisWeek}</p>
-          ) : (
-            <>
-              <ul className="moves">
-                {week.moves.map((m) => {
-                  const w = wordById(m.wordId);
-                  if (!w) return null;
-                  return (
-                    <li key={m.wordId}>
-                      <span className="move-word">{w.word}</span>
-                      <span className="move-path muted">
-                        {stageName(t, m.from)} <span aria-hidden="true">›</span> <span className="fg">{stageName(t, m.to)}</span>
-                      </span>
-                      <StageMeter stage={m.to} />
-                    </li>
-                  );
-                })}
-              </ul>
-              <p className="encourage">{t.wordsMovedNote(week.moves.length)}</p>
-            </>
-          )}
-        </section>
-
-        <section className="panel" aria-labelledby="needed-h">
-          <h2 id="needed-h" className="panel-title">
-            {t.wordsNeeded}
+      <section className="panel week" aria-labelledby="week-h">
+        <div className="row-between">
+          <h2 id="week-h" className="panel-title">
+            {t.thisWeek}
           </h2>
-          {week.needed.length === 0 && <p className="muted small">{t.nothingYet}</p>}
-          <ul className="needed">
-            {week.needed.map((n) => {
-              const w = wordById(n.wordId);
-              if (!w) return null;
-              return (
-                <li key={n.wordId}>
-                  <span className="needed-word">{w.word}</span>
-                  <span className="muted small">
-                    {w.native} · {t.timesNeeded(n.times)}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-      </div>
+          <span className="muted small">{isoWeek()}</span>
+        </div>
+        <div className="count-row">
+          <p className="big-count">
+            <span>{week.meetings}</span> {t.meetingsWithIgnis}
+          </p>
+          <p className="big-count">
+            <span>{week.minutes}</span> {t.minutesInMeetings}
+          </p>
+        </div>
+      </section>
 
-      {week.weekly.length > 0 && (
-        <section className="panel trends" aria-label={`${t.stuckPerWeek}, ${t.fillersPerWeek}`}>
-          <BarChart title={t.stuckPerWeek} note={t.fewerIsBetter} data={weeks("hesitations")} colLabel={t.countCol} />
-          <BarChart title={t.fillersPerWeek} note={t.fewerIsBetter} data={weeks("fillers")} colLabel={t.countCol} />
-        </section>
-      )}
-
-      <section className="panel" aria-labelledby="rec-h">
-        <h2 id="rec-h" className="panel-title">
-          {t.recurringTitle}
+      <section className="panel" aria-labelledby="recent-h">
+        <h2 id="recent-h" className="panel-title">
+          {t.recentMeetings}
         </h2>
-        <p className="muted small">{t.recurringIntro}</p>
-        {week.recurring.length === 0 ? (
-          <p className="muted small">{t.nothingYet}</p>
-        ) : (
-          <table className="recurring">
-            <thead>
-              <tr>
-                <th scope="col" className="sr-only">
-                  #
-                </th>
-                <th scope="col" className="sr-only">
-                  {t.recurringTitle}
-                </th>
-                <th scope="col" className="num">
-                  {t.timesCol}
-                </th>
-                <th scope="col">{t.lastSeen}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {week.recurring.slice(0, 10).map((e, i) => (
-                <tr key={e.pattern}>
-                  <td className="rank muted">{i + 1}</td>
-                  <td>
-                    <span className="rec-pattern">{e.pattern}</span>
-                    <span className="muted small">{e.label[lang]}</span>
-                  </td>
-                  <td className="num">{e.count}×</td>
-                  <td className="muted small">{fmt(e.lastSeen)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <ul className="report-list">
+          {state.items.slice(0, RECENT).map((m) => (
+            <MeetingRow key={m.id} m={m} />
+          ))}
+        </ul>
+        <p className="see-all">
+          <a className="link-btn" href={href("reports")}>
+            {t.seeAllMeetings}
+          </a>
+        </p>
       </section>
 
       <GoTo />
@@ -161,9 +131,8 @@ function GoTo() {
       <h2 className="section-label">{t.goTo}</h2>
       <div className="goto">
         {[
-          { path: "words", title: t.navWords, hint: t.goWordsHint },
+          { path: "join", title: t.navJoinRoom, hint: t.goJoinHint },
           { path: "reports", title: t.navReports, hint: t.goReportsHint },
-          { path: "practice", title: t.navPractice, hint: t.goPracticeHint },
         ].map((g) => (
           <a key={g.path} className="goto-link" href={href(g.path)}>
             <span>

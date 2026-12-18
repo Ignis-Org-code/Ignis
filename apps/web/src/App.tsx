@@ -11,6 +11,7 @@ import { Privacy, PublicPrivacy } from "./pages/Privacy";
 import { Costs } from "./pages/Costs";
 import { Room } from "./pages/Room";
 import { Account } from "./pages/Account";
+import { isComingLater } from "./lib/features";
 
 export function App() {
   const { session } = useApp();
@@ -28,7 +29,8 @@ export function App() {
   }
 
   let content;
-  switch (page) {
+  // Pages that are not offered yet look like any unknown address.
+  switch (isComingLater(page) ? "" : page) {
     case "overview":
       content = <Overview />;
       break;
