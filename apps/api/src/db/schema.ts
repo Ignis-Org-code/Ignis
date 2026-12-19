@@ -95,6 +95,12 @@ export const segments = pgTable(
     id: id(),
     meetingId: meetingRef(),
     speaker: speaker("speaker").notNull(),
+    /**
+     * Which voice of the "others" channel said it (0, 1, 2...), in the order they were first heard in
+     * the meeting. Null for "me" or when the voice is unknown. Without voice separation "others" is always 0.
+     * Indexes are never reused: a new speech-service session may call a returning voice by a new number.
+     */
+    speakerIdx: smallint("speaker_idx"),
     text: text("text").notNull(),
     lang: lang("lang").notNull(),
     startMs: integer("start_ms").notNull(),

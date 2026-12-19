@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { and, asc, desc, eq, inArray, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { speakerKey } from "../live/speakers.js";
 import { endLiveMeeting } from "./service.js";
 import { hints, improvements, meetings, meetingStatus, segments, summaries, translations } from "../db/schema.js";
 
@@ -120,7 +121,7 @@ export function registerMeetings(app: FastifyInstance) {
     if (!meeting) return reply.code(404).send({ error: "not_found" });
 
     const [segs, hintRows, trans, [summary], impr] = await Promise.all([
-      app.db.select().from(segments).where(eq(segments.meetingId, meeting.id)).orderBy(asc(segments.startMs)),
+      app.db.select().from(segments).where(eq(segments.meetingId, meeting.id)).orderBy(asc(segments.startMs), asc(segments.createdAt)),
       app.db.select().from(hints).where(eq(hints.meetingId, meeting.id)).orderBy(asc(hints.atMs)),
       app.db.select().from(translations).where(eq(translations.meetingId, meeting.id)).orderBy(asc(translations.atMs)),
       app.db.select().from(summaries).where(eq(summaries.meetingId, meeting.id)),
@@ -129,7 +130,15 @@ export function registerMeetings(app: FastifyInstance) {
     // contextSnapshot is the transcript text sent to the model: not part of the response.
     const hintsOut = hintRows.map(({ contextSnapshot: _ctx, ...h }) => h);
     // `metrics` stays null until the speech metrics job exists (#32); the web app already handles null.
-    return { meeting, segments: segs, hints: hintsOut, translations: trans, summary: summary ?? null, improvements: impr, metrics: null };
+    return {
+      meeting,
+      segments: segs.map((x) => ({ ...x, speakerKey: speakerKey(x.speaker, x.speakerIdx) })),
+      hints: hintsOut,
+      translations: trans,
+      summary: summary ?? null,
+      improvements: impr,
+      metrics: null,
+    };
   });
 
   app.post("/meetings/:id/end", auth, async (req, reply) => {

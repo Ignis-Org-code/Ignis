@@ -1,6 +1,6 @@
 import type { FastifyInstance } from "fastify";
 import type { WebSocket } from "ws";
-import { and, asc, eq, gte } from "drizzle-orm";
+import { and, asc, eq, gte, max } from "drizzle-orm";
 import { z } from "zod";
 import { requestHint, type ContextLine } from "../ai/hints.js";
 import { detectStutter } from "../ai/stutter.js";
@@ -9,7 +9,8 @@ import type { Llm } from "../llm/client.js";
 import { toAuthUser } from "../auth/routes.js";
 import { endLiveMeeting } from "../meetings/service.js";
 import type { WsTokens } from "./ws-token.js";
-import type { SttProvider, SttStream } from "../stt/types.js";
+import { speakerKey } from "./speakers.js";
+import type { SttProvider, SttSpeakerId, SttStream } from "../stt/types.js";
 
 // Live socket for one meeting: GET /ws/meetings/:id (cookie session, same origin as the web app).
 //
@@ -23,8 +24,12 @@ import type { SttProvider, SttStream } from "../stt/types.js";
 
 export type LiveEvent =
   | { type: "ready"; meetingId: string; elapsedMs: number; lang: "en" | "pt" }
-  | { type: "segment.partial"; speaker: Speaker; text: string }
-  | { type: "segment.final"; segment: { id: string; speaker: Speaker; text: string; startMs: number; endMs: number } }
+  | { type: "segment.partial"; speaker: Speaker; speakerKey: string | null; utterance: string; text: string }
+  | {
+      type: "segment.final";
+      segment: { id: string; speaker: Speaker; speakerKey: string | null; utterance: string; text: string; startMs: number; endMs: number };
+    }
+  | { type: "speaker.merged"; from: string; to: string }
   | { type: "meeting.ended"; status: string }
   | { type: "error"; code: string }
   | { type: string; [k: string]: unknown };
@@ -225,9 +230,54 @@ export async function registerLive(
         }
       }, 200);
 
-      const lastPartial: Partial<Record<Speaker, string>> = {};
-      const saveFinal = (speaker: Speaker, text: string) => {
+      // ---- who is talking. The speech service names voices per session ("speaker_0"...), and a new session
+      // (reconnect, time limit) may name a returning voice differently, so each (session, name) gets a
+      // meeting-wide number and numbers are never reused.
+      const [topRow] = await app.db
+        .select({ top: max(segments.speakerIdx) })
+        .from(segments)
+        .where(eq(segments.meetingId, meeting.id));
+      let nextVoice = (topRow?.top ?? -1) + 1;
+      let sttSessions = 0;
+      const voices = new Map<string, number>();
+      const voiceOf = (speaker: Speaker, session: number, id: SttSpeakerId | null | undefined): number | null => {
+        if (speaker === "me" || id === null) return null;
+        if (id === undefined) return 0; // not separating voices: the other people are one voice
+        const key = `${session}:${id}`;
+        let n = voices.get(key);
+        if (n === undefined) voices.set(key, (n = nextVoice++));
+        return n;
+      };
+      const mergeVoices = (session: number, from: SttSpeakerId, to: SttSpeakerId) => {
+        const f = voices.get(`${session}:${from}`);
+        const t = voices.get(`${session}:${to}`);
+        if (f === undefined || f === t) return; // the earlier name was never shown
+        if (t === undefined) return void voices.set(`${session}:${to}`, f);
+        for (const [k, v] of voices) if (v === f) voices.set(k, t);
+        void app.db
+          .update(segments)
+          .set({ speakerIdx: t })
+          .where(and(eq(segments.meetingId, meeting.id), eq(segments.speakerIdx, f)))
+          .catch((err: unknown) => app.log.error({ err: (err as Error).name, meetingId: meeting.id }, "live: could not merge voices"));
+        sendTo(socket, { type: "speaker.merged", from: `others:${f}`, to: `others:${t}` });
+      };
+
+      // An utterance is what one channel says between two confirmations. Voices confirmed together
+      // share it; the next partial starts a new one. The tag keeps ids unique across reconnects.
+      const connTag = Date.now().toString(36).slice(-4);
+      let utteranceSeq = 0;
+      const utter: Partial<Record<Speaker, { id: string; closed: boolean }>> = {};
+      const utteranceFor = (speaker: Speaker, kind: "partial" | "final") => {
+        let u = utter[speaker];
+        if (!u || (kind === "partial" && u.closed)) u = utter[speaker] = { id: `${connTag}${++utteranceSeq}`, closed: false };
+        if (kind === "final") u.closed = true;
+        return u.id;
+      };
+
+      const lastPartial: Partial<Record<Speaker, { text: string; session: number; voice: SttSpeakerId | null | undefined }>> = {};
+      const saveFinal = (speaker: Speaker, text: string, voice: number | null) => {
         lastPartial[speaker] = undefined;
+        const utterance = utteranceFor(speaker, "final");
         const endMs = elapsed();
         recent.push({ speaker, text, endMs });
         if (recent.length > 60) recent.shift();
@@ -236,9 +286,14 @@ export async function registerLive(
         utteranceStart[speaker] = undefined;
         void app.db
           .insert(segments)
-          .values({ meetingId: meeting.id, speaker, text, lang: meeting.meetingLang, startMs, endMs })
+          .values({ meetingId: meeting.id, speaker, speakerIdx: voice, text, lang: meeting.meetingLang, startMs, endMs })
           .returning({ id: segments.id })
-          .then(([row]) => sendTo(socket, { type: "segment.final", segment: { id: row!.id, speaker, text, startMs, endMs } }))
+          .then(([row]) =>
+            sendTo(socket, {
+              type: "segment.final",
+              segment: { id: row!.id, speaker, speakerKey: speakerKey(speaker, voice), utterance, text, startMs, endMs },
+            }),
+          )
           .catch((err: unknown) => {
             app.log.error({ err: (err as Error).name, meetingId: meeting.id }, "live: could not save segment");
             sendTo(socket, { type: "error", code: "segment_not_saved" });
@@ -251,38 +306,48 @@ export async function registerLive(
         // reconnecting on every 100 ms audio frame.
         const down = sttDown[speaker];
         if (down && Date.now() < down.until) return Promise.resolve(null);
-        return (streams[speaker] ??= deps.stt
-          .open(
-            { lang: meeting.meetingLang, diarize: deps.diarize && speaker === "others" },
-            {
-              onPartial(text) {
-                utteranceStart[speaker] ??= elapsed();
-                lastPartial[speaker] = text;
-                if (speaker === "me" && text !== stuck.partial)
-                  Object.assign(stuck, { partial: text, changedAtMs: Date.now(), version: stuck.version + 1 });
-                sendTo(socket, { type: "segment.partial", speaker, text });
+        return (streams[speaker] ??= (() => {
+          const session = ++sttSessions;
+          return deps.stt
+            .open(
+              { lang: meeting.meetingLang, diarize: deps.diarize && speaker === "others" },
+              {
+                onPartial(text, id) {
+                  utteranceStart[speaker] ??= elapsed();
+                  lastPartial[speaker] = { text, session, voice: id };
+                  if (speaker === "me" && text !== stuck.partial)
+                    Object.assign(stuck, { partial: text, changedAtMs: Date.now(), version: stuck.version + 1 });
+                  sendTo(socket, {
+                    type: "segment.partial",
+                    speaker,
+                    speakerKey: speakerKey(speaker, voiceOf(speaker, session, id)),
+                    utterance: utteranceFor(speaker, "partial"),
+                    text,
+                  });
+                },
+                onFinal: (text, id) => saveFinal(speaker, text, voiceOf(speaker, session, id)),
+                onSpeakersMerged: (from, to) => mergeVoices(session, from, to),
+                onError(reason) {
+                  streams[speaker] = undefined;
+                  if (reason === "session_time_limit_exceeded") {
+                    // The provider caps session length. Keep what was being said and reopen on the next audio frame.
+                    const unfinished = lastPartial[speaker];
+                    if (unfinished) saveFinal(speaker, unfinished.text, voiceOf(speaker, unfinished.session, unfinished.voice));
+                    return;
+                  }
+                  app.log.warn({ meetingId: meeting.id, speaker, reason }, "live: stt failed");
+                  sttDown[speaker] = { until: PERMANENT_STT_ERRORS.has(reason) ? Infinity : Date.now() + STT_RETRY_MS };
+                  sendTo(socket, { type: "error", code: `stt_${reason}` });
+                },
               },
-              onFinal: (text) => saveFinal(speaker, text),
-              onError(reason) {
-                streams[speaker] = undefined;
-                if (reason === "session_time_limit_exceeded") {
-                  // The provider caps session length. Keep what was being said and reopen on the next audio frame.
-                  const unfinished = lastPartial[speaker];
-                  if (unfinished) saveFinal(speaker, unfinished);
-                  return;
-                }
-                app.log.warn({ meetingId: meeting.id, speaker, reason }, "live: stt failed");
-                sttDown[speaker] = { until: PERMANENT_STT_ERRORS.has(reason) ? Infinity : Date.now() + STT_RETRY_MS };
-                sendTo(socket, { type: "error", code: `stt_${reason}` });
-              },
-            },
-          )
-          .catch(() => {
-            streams[speaker] = undefined;
-            sttDown[speaker] = { until: Date.now() + STT_RETRY_MS };
-            sendTo(socket, { type: "error", code: "stt_unavailable" });
-            return null;
-          }));
+            )
+            .catch(() => {
+              streams[speaker] = undefined;
+              sttDown[speaker] = { until: Date.now() + STT_RETRY_MS };
+              sendTo(socket, { type: "error", code: "stt_unavailable" });
+              return null;
+            });
+        })());
       };
 
       const closeStreams = async () => {
