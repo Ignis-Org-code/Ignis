@@ -27,13 +27,20 @@ export type LlmRequest<T> = {
   maxRetries?: number;
 };
 
+export type LlmStreamRequest = Pick<LlmRequest<never>, "tier" | "prompt" | "vars" | "input" | "maxTokens" | "effort" | "timeoutMs"> & {
+  /** Cancels the call; the stream then throws an LlmError "aborted". */
+  signal?: AbortSignal;
+};
+
 export type Llm = {
   json: <T>(req: LlmRequest<T>) => Promise<T>;
+  /** Plain text as it is written. Never retried: whoever streams wants the text now or not at all. */
+  stream: (req: LlmStreamRequest) => AsyncIterable<string>;
 };
 
 export class LlmError extends Error {
   constructor(
-    readonly code: "invalid_output" | "refused" | "truncated" | "request_failed",
+    readonly code: "invalid_output" | "refused" | "truncated" | "request_failed" | "timeout" | "aborted",
     readonly status?: number,
   ) {
     super(code); // deliberately no provider message: it can echo request content
@@ -52,7 +59,7 @@ export function loadPrompt(name: string, vars: Record<string, string> = {}): str
 }
 
 /** Every prompt the services use. Loaded at boot so a missing file stops the server, not the first hint. */
-export const PROMPT_NAMES = ["hint.v1", "summary.v1", "improvements.v1"];
+export const PROMPT_NAMES = ["hint.v1", "summary.v1", "improvements.v1", "translate.v1"];
 export const preloadPrompts = () => PROMPT_NAMES.forEach((n) => loadPrompt(n));
 
 export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; smartModel: string; fetch?: typeof fetch }): Llm {
@@ -96,6 +103,37 @@ export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; sm
       const parsed = req.schema.safeParse(raw);
       if (!parsed.success) throw new LlmError("invalid_output");
       return parsed.data;
+    },
+
+    async *stream(req: LlmStreamRequest) {
+      const model = req.tier === "fast" ? opts.fastModel : opts.smartModel;
+      const timeout = AbortSignal.timeout(req.timeoutMs ?? 30_000); // covers the whole stream, not only its start
+      const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
+      let stop: string | null = null;
+      try {
+        const events = client.messages.stream(
+          {
+            model,
+            max_tokens: req.maxTokens,
+            system: loadPrompt(req.prompt, req.vars),
+            messages: [{ role: "user", content: req.input }],
+            output_config: { effort: req.effort ?? "low" },
+            // Haiku 5.5 thinks by default, which only delays the first word here. Other models reject "disabled".
+            ...(model.startsWith("claude-haiku-5") && { thinking: { type: "disabled" as const } }),
+          },
+          { signal, maxRetries: 0 },
+        );
+        for await (const ev of events) {
+          if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") yield ev.delta.text;
+          if (ev.type === "message_delta") stop = ev.delta.stop_reason;
+        }
+      } catch (err) {
+        if (!signal.aborted) throw new LlmError("request_failed", err instanceof Anthropic.APIError ? err.status : undefined);
+      }
+      if (req.signal?.aborted) throw new LlmError("aborted");
+      if (stop === "refusal") throw new LlmError("refused");
+      if (stop === "max_tokens") throw new LlmError("truncated");
+      if (!stop) throw new LlmError(timeout.aborted ? "timeout" : "request_failed");
     },
   };
 }

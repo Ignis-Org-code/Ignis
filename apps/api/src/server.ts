@@ -2,6 +2,7 @@ import { buildApp } from "./app.js";
 import { ConfigError, loadConfig, type Config } from "./config.js";
 import { openDbFromConfig } from "./db/client.js";
 import { createAnthropicLlm, preloadPrompts } from "./llm/client.js";
+import { createDevLlm } from "./llm/dev.js";
 import { createElevenLabsStt } from "./stt/elevenlabs.js";
 import { createFakeStt } from "./stt/fake.js";
 import { migrateUp } from "./db/migrate.js";
@@ -26,14 +27,18 @@ const app = await buildApp(
   {
     db: handle.db,
     webOrigin: config.WEB_ORIGIN,
-    llm: config.ANTHROPIC_API_KEY
-      ? createAnthropicLlm({ apiKey: config.ANTHROPIC_API_KEY, fastModel: config.LLM_FAST_MODEL, smartModel: config.LLM_SMART_MODEL })
-      : null,
+    llm:
+      config.LLM_PROVIDER === "fake"
+        ? createDevLlm()
+        : config.ANTHROPIC_API_KEY
+          ? createAnthropicLlm({ apiKey: config.ANTHROPIC_API_KEY, fastModel: config.LLM_FAST_MODEL, smartModel: config.LLM_SMART_MODEL })
+          : null,
     liveGraceSeconds: config.LIVE_GRACE_SECONDS,
     features: {
       autoStutterDetector: config.FEATURE_AUTO_STUTTER_DETECTOR,
       demoMode: config.FEATURE_DEMO_MODE,
       diarization: config.STT_DIARIZE,
+      liveTranslation: config.FEATURE_LIVE_TRANSLATION,
     },
     stt:
       config.STT_PROVIDER === "elevenlabs"
@@ -64,7 +69,9 @@ if (handle.kind === "pglite") {
   app.log.info({ db: "postgres" }, "database ready");
 }
 
-if (!config.ANTHROPIC_API_KEY) app.log.warn("ANTHROPIC_API_KEY is not set: hints are off and summaries will end as failed");
+if (config.LLM_PROVIDER === "fake") app.log.warn("LLM_PROVIDER=fake: hints, translations and summaries are sample text");
+else if (!config.ANTHROPIC_API_KEY)
+  app.log.warn("ANTHROPIC_API_KEY is not set: hints and translation are off and summaries will end as failed");
 const recovered = await app.jobs.recover();
 if (recovered) app.log.info({ recovered }, "re-queued meetings left in processing");
 

@@ -44,6 +44,8 @@ const schema = z
     DATABASE_URL: z.url().optional(),
     DATA_DIR: z.string().min(1).default(".data"),
 
+    /** "anthropic" needs ANTHROPIC_API_KEY (without it AI is off). "fake" answers with sample text, no key or network. */
+    LLM_PROVIDER: z.enum(["anthropic", "fake"]).default("anthropic"),
     /** Claude API. Needed from the AI service layer on (hints, translation, summary, improvements). */
     ANTHROPIC_API_KEY: z.string().startsWith("sk-ant-").optional(),
     LLM_FAST_MODEL: z.string().min(1).default("claude-haiku-5-5"),
@@ -68,6 +70,8 @@ const schema = z
     FEATURE_AUTO_STUTTER_DETECTOR: bool.default(true),
     FEATURE_TRANSLATE_DIRECTION_SELECTOR: bool.default(true),
     FEATURE_DEMO_MODE: bool.default(false),
+    /** Live translation during the meeting. Off by default: it calls the model while people talk, which costs. */
+    FEATURE_LIVE_TRANSLATION: bool.default(false),
   })
   .superRefine((env, ctx) => {
     if (env.STT_PROVIDER === "elevenlabs" && !env.STT_API_KEY) {

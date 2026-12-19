@@ -29,6 +29,7 @@ export type AppDeps = {
     autoStutterDetector?: boolean;
     demoMode?: boolean;
     /** Tell the voices on the "others" channel apart. */ diarization?: boolean;
+    /** Live translation may be switched on in a meeting. */ liveTranslation?: boolean;
   };
 };
 
@@ -53,13 +54,23 @@ export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
   app.decorate("jobs", createJobs({ db: deps.db, llm: deps.llm ?? null, log: app.log }));
   app.decorate("wsTokens", deps.wsTokens ?? createWsTokens());
   registerMeetings(app);
-  registerCapabilities(app, describeCapabilities({ stt: deps.stt, llm: deps.llm ?? null, demoMode: deps.features?.demoMode ?? false }));
+  registerCapabilities(
+    app,
+    describeCapabilities({
+      stt: deps.stt,
+      llm: deps.llm ?? null,
+      demoMode: deps.features?.demoMode ?? false,
+      liveTranslation: deps.features?.liveTranslation ?? false,
+      diarization: deps.features?.diarization ?? false,
+    }),
+  );
   await registerLive(app, {
     stt: deps.stt,
     webOrigin: deps.webOrigin,
     llm: deps.llm ?? null,
     autoStutter: deps.features?.autoStutterDetector ?? true,
     diarize: deps.features?.diarization ?? false,
+    liveTranslation: deps.features?.liveTranslation ?? false,
     tokens: app.wsTokens,
     pingMs: deps.pingMs,
     graceMs: (deps.liveGraceSeconds ?? 120) * 1000,
