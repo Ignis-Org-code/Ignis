@@ -42,9 +42,7 @@
         "companies_slug_unique": {
           "name": "companies_slug_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "slug"
-          ]
+          "columns": ["slug"]
         }
       },
       "policies": {},
@@ -122,12 +120,8 @@
           "name": "error_stats_user_id_users_id_fk",
           "tableFrom": "error_stats",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -234,12 +228,8 @@
           "name": "exercises_user_id_users_id_fk",
           "tableFrom": "exercises",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -247,12 +237,8 @@
           "name": "exercises_source_improvement_id_improvements_id_fk",
           "tableFrom": "exercises",
           "tableTo": "improvements",
-          "columnsFrom": [
-            "source_improvement_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["source_improvement_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -354,12 +340,8 @@
           "name": "hints_meeting_id_meetings_id_fk",
           "tableFrom": "hints",
           "tableTo": "meetings",
-          "columnsFrom": [
-            "meeting_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["meeting_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -461,12 +443,8 @@
           "name": "improvements_meeting_id_meetings_id_fk",
           "tableFrom": "improvements",
           "tableTo": "meetings",
-          "columnsFrom": [
-            "meeting_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["meeting_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -582,12 +560,8 @@
           "name": "meetings_user_id_users_id_fk",
           "tableFrom": "meetings",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -696,12 +670,8 @@
           "name": "segments_meeting_id_meetings_id_fk",
           "tableFrom": "segments",
           "tableTo": "meetings",
-          "columnsFrom": [
-            "meeting_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["meeting_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -767,12 +737,8 @@
           "name": "summaries_meeting_id_meetings_id_fk",
           "tableFrom": "summaries",
           "tableTo": "meetings",
-          "columnsFrom": [
-            "meeting_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["meeting_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -782,9 +748,7 @@
         "summaries_meeting_id_unique": {
           "name": "summaries_meeting_id_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "meeting_id"
-          ]
+          "columns": ["meeting_id"]
         }
       },
       "policies": {},
@@ -869,12 +833,8 @@
           "name": "translations_meeting_id_meetings_id_fk",
           "tableFrom": "translations",
           "tableTo": "meetings",
-          "columnsFrom": [
-            "meeting_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["meeting_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
@@ -882,12 +842,8 @@
           "name": "translations_source_segment_id_segments_id_fk",
           "tableFrom": "translations",
           "tableTo": "segments",
-          "columnsFrom": [
-            "source_segment_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["source_segment_id"],
+          "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "no action"
         }
@@ -992,12 +948,8 @@
           "name": "users_company_id_companies_id_fk",
           "tableFrom": "users",
           "tableTo": "companies",
-          "columnsFrom": [
-            "company_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["company_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1007,9 +959,7 @@
         "users_google_sub_unique": {
           "name": "users_google_sub_unique",
           "nullsNotDistinct": false,
-          "columns": [
-            "google_sub"
-          ]
+          "columns": ["google_sub"]
         }
       },
       "policies": {},
@@ -1107,12 +1057,8 @@
           "name": "words_user_id_users_id_fk",
           "tableFrom": "words",
           "tableTo": "users",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
+          "columnsFrom": ["user_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }
@@ -1133,65 +1079,37 @@
     "public.exercise_type": {
       "name": "exercise_type",
       "schema": "public",
-      "values": [
-        "rewrite",
-        "fill_blank",
-        "repeat"
-      ]
+      "values": ["rewrite", "fill_blank", "repeat"]
     },
     "public.hint_trigger": {
       "name": "hint_trigger",
       "schema": "public",
-      "values": [
-        "auto",
-        "manual"
-      ]
+      "values": ["auto", "manual"]
     },
     "public.improvement_dimension": {
       "name": "improvement_dimension",
       "schema": "public",
-      "values": [
-        "grammar",
-        "fillers",
-        "hesitations",
-        "vocabulary",
-        "pace",
-        "strength"
-      ]
+      "values": ["grammar", "fillers", "hesitations", "vocabulary", "pace", "strength"]
     },
     "public.lang": {
       "name": "lang",
       "schema": "public",
-      "values": [
-        "en",
-        "pt"
-      ]
+      "values": ["en", "pt"]
     },
     "public.meeting_status": {
       "name": "meeting_status",
       "schema": "public",
-      "values": [
-        "live",
-        "processing",
-        "ready",
-        "failed"
-      ]
+      "values": ["live", "processing", "ready", "failed"]
     },
     "public.speaker": {
       "name": "speaker",
       "schema": "public",
-      "values": [
-        "me",
-        "others"
-      ]
+      "values": ["me", "others"]
     },
     "public.translation_direction": {
       "name": "translation_direction",
       "schema": "public",
-      "values": [
-        "others_to_native",
-        "me_to_meeting"
-      ]
+      "values": ["others_to_native", "me_to_meeting"]
     }
   },
   "schemas": {},
