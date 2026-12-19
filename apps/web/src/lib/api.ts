@@ -39,8 +39,9 @@ export type MeetingListItem = {
   /** Times the person got stuck (automatic hints). Missing from older API versions. */
   stutterCount?: number;
 };
-/** GET /meetings: the signed-in person's meetings, newest first. */
-export const listMeetings = () => http<{ meetings: MeetingListItem[] }>("GET", "/meetings").then((r) => r.meetings);
+/** GET /meetings: the signed-in person's meetings, newest first (20 unless `limit` says otherwise, at most 100). */
+export const listMeetings = (limit?: number) =>
+  http<{ meetings: MeetingListItem[] }>("GET", limit ? `/meetings?limit=${limit}` : "/meetings").then((r) => r.meetings);
 
 type ApiMeeting = {
   meeting: { id: string; status: MeetingDetail["status"] | "live"; startedAt: string; durationS: number | null };
