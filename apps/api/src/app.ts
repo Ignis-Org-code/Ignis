@@ -25,7 +25,11 @@ export type AppDeps = {
   wsTokens?: WsTokens;
   /** Ping interval of the live socket in ms (default 25 s). */
   pingMs?: number;
-  features?: { autoStutterDetector?: boolean; demoMode?: boolean };
+  features?: {
+    autoStutterDetector?: boolean;
+    demoMode?: boolean;
+    /** Tell the voices on the "others" channel apart. */ diarization?: boolean;
+  };
 };
 
 declare module "fastify" {
@@ -55,6 +59,7 @@ export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
     webOrigin: deps.webOrigin,
     llm: deps.llm ?? null,
     autoStutter: deps.features?.autoStutterDetector ?? true,
+    diarize: deps.features?.diarization ?? false,
     tokens: app.wsTokens,
     pingMs: deps.pingMs,
     graceMs: (deps.liveGraceSeconds ?? 120) * 1000,

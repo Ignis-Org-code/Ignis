@@ -30,8 +30,15 @@ const app = await buildApp(
       ? createAnthropicLlm({ apiKey: config.ANTHROPIC_API_KEY, fastModel: config.LLM_FAST_MODEL, smartModel: config.LLM_SMART_MODEL })
       : null,
     liveGraceSeconds: config.LIVE_GRACE_SECONDS,
-    features: { autoStutterDetector: config.FEATURE_AUTO_STUTTER_DETECTOR, demoMode: config.FEATURE_DEMO_MODE },
-    stt: config.STT_PROVIDER === "elevenlabs" ? createElevenLabsStt({ apiKey: config.STT_API_KEY! }) : createFakeStt(),
+    features: {
+      autoStutterDetector: config.FEATURE_AUTO_STUTTER_DETECTOR,
+      demoMode: config.FEATURE_DEMO_MODE,
+      diarization: config.STT_DIARIZE,
+    },
+    stt:
+      config.STT_PROVIDER === "elevenlabs"
+        ? createElevenLabsStt({ apiKey: config.STT_API_KEY!, model: config.STT_MODEL })
+        : createFakeStt(),
     auth: { sessionSecret: config.SESSION_SECRET, secureCookies: config.NODE_ENV === "production" },
   },
   {

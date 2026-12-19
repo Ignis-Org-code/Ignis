@@ -56,6 +56,8 @@ export async function registerLive(
     webOrigin: string;
     llm: Llm | null;
     autoStutter: boolean;
+    /** Tell the voices on the "others" channel apart (needs a provider that can). */
+    diarize: boolean;
     graceMs: number;
     tokens: WsTokens;
     /** Ping interval; a socket that has not answered the previous ping by the next one is closed. */
@@ -251,7 +253,7 @@ export async function registerLive(
         if (down && Date.now() < down.until) return Promise.resolve(null);
         return (streams[speaker] ??= deps.stt
           .open(
-            { lang: meeting.meetingLang },
+            { lang: meeting.meetingLang, diarize: deps.diarize && speaker === "others" },
             {
               onPartial(text) {
                 utteranceStart[speaker] ??= elapsed();

@@ -70,4 +70,16 @@ describe("parseConfig", () => {
     expect(parseConfig({ SESSION_SECRET: secret }).TRUST_PROXY).toBe(false);
     expect(parseConfig({ SESSION_SECRET: secret, TRUST_PROXY: "true" }).TRUST_PROXY).toBe(true);
   });
+
+  it("keeps the older speech model and no voice separation by default", () => {
+    expect(parseConfig({ SESSION_SECRET: secret })).toMatchObject({ STT_MODEL: "scribe_v2_realtime", STT_DIARIZE: false });
+  });
+
+  it("refuses to separate voices with a model that cannot", () => {
+    const base = { SESSION_SECRET: secret, STT_PROVIDER: "elevenlabs", STT_API_KEY: "sk_x", STT_DIARIZE: "true" };
+    expect(() => parseConfig(base)).toThrow(/STT_DIARIZE: needs STT_MODEL="scribe_v3_live"/);
+    expect(parseConfig({ ...base, STT_MODEL: "scribe_v3_live" })).toMatchObject({ STT_DIARIZE: true });
+    // the fake provider can always play two voices, for development without keys
+    expect(parseConfig({ SESSION_SECRET: secret, STT_DIARIZE: "true" })).toMatchObject({ STT_PROVIDER: "fake", STT_DIARIZE: true });
+  });
 });
