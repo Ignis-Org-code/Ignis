@@ -45,9 +45,16 @@ export const listMeetings = (limit?: number) =>
 
 type ApiMeeting = {
   meeting: { id: string; status: MeetingDetail["status"] | "live"; startedAt: string; durationS: number | null };
-  segments: { id: string; speaker: "me" | "others"; text: string; startMs: number }[];
+  segments: { id: string; speaker: "me" | "others"; speakerKey?: string | null; text: string; startMs: number }[];
   hints: { atMs: number; triggerType: "auto" | "manual"; accepted: boolean; suggestionsJson: { suggestion: string; gloss_pt: string }[] }[];
-  translations: { id: string; atMs: number; direction: "others_to_native" | "me_to_meeting"; sourceText: string; translatedText: string }[];
+  translations: {
+    id: string;
+    atMs: number;
+    direction: "others_to_native" | "me_to_meeting";
+    sourceSegmentId?: string | null;
+    sourceText: string;
+    translatedText: string;
+  }[];
   summary: { executiveSummary: string; topicsJson: string[]; decisionsJson: string[]; nextStepsJson: string[] } | null;
   improvements: ImprovementItem[];
   /** Speech metrics (#32). null until the API computes them. */
@@ -98,7 +105,7 @@ export async function getMeeting(id: string): Promise<MeetingDetail | null> {
     // "live" stays live: either the person is still in it, or the tab closed and the server will end it.
     status: r.meeting.status,
     durationMin: Math.max(1, Math.round((r.meeting.durationS ?? 0) / 60)),
-    transcript: r.segments.map((s) => ({ id: s.id, speaker: s.speaker, text: s.text, startMs: s.startMs })),
+    transcript: r.segments.map((s) => ({ id: s.id, speaker: s.speaker, speakerKey: s.speakerKey, text: s.text, startMs: s.startMs })),
     hints: r.hints.flatMap((h) =>
       h.suggestionsJson[0]
         ? [
@@ -116,6 +123,7 @@ export async function getMeeting(id: string): Promise<MeetingDetail | null> {
       id: t.id,
       atMs: t.atMs,
       direction: t.direction === "others_to_native" ? "othersToNative" : "meToMeeting",
+      segmentId: t.sourceSegmentId,
       sourceText: t.sourceText,
       translatedText: t.translatedText,
     })),

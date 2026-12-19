@@ -25,6 +25,10 @@ class FakeWs {
   close() {
     this.readyState = 3;
   }
+  drop() {
+    this.readyState = 3;
+    this.on.close?.forEach((f) => f({ code: 1006 }));
+  }
   say(ev: object) {
     this.on.message?.forEach((f) => f({ data: JSON.stringify(ev) }));
   }
@@ -146,6 +150,80 @@ describe("live meeting client", () => {
     ws.say({ type: "meeting.ended", status: "processing" });
     expect(onEnded).toHaveBeenCalledWith("m1");
     expect(meeting()).toBeNull();
+  });
+
+  const asked = (ws: FakeWs) => ws.sent.filter((d) => typeof d === "string" && d.includes("translation."));
+
+  it("switches translation on only when the server says so, and off again (#99)", async () => {
+    const { live, meeting, ws } = await started();
+    ws.say({ type: "ready", elapsedMs: 0, translation: { on: false, direction: "others_to_native" }, diarization: true });
+    live.toggleTranslation();
+    live.toggleTranslation(); // still waiting: a second click does nothing
+    expect(asked(ws)).toEqual(['{"type":"translation.start","direction":"others_to_native"}']);
+    expect(meeting()?.translation).toMatchObject({ on: false, pending: "start" });
+    ws.say({ type: "translation.state", on: true, direction: "others_to_native" });
+    expect(meeting()?.translation).toMatchObject({ on: true, pending: null });
+    live.toggleTranslation();
+    expect(asked(ws).at(-1)).toBe('{"type":"translation.stop"}');
+  });
+
+  it("gives up on a click the server never answers", async () => {
+    const { live, meeting } = await started();
+    vi.useFakeTimers();
+    try {
+      live.toggleTranslation();
+      vi.advanceTimersByTime(live.TRANSLATION_ANSWER_MS);
+      expect(meeting()?.translation).toMatchObject({ on: false, pending: null });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("goes from partials to the final translation, with voices and a merge", async () => {
+    const { meeting, ws } = await started();
+    ws.say({ type: "translation.state", on: true });
+    ws.say({ type: "segment.partial", speaker: "others", speakerKey: null, utterance: "u1", text: "Sure" });
+    ws.say({ type: "translation.partial", utterance: "u1", speakerKey: "others:2", text: "Claro", stableChars: 0 });
+    ws.say({
+      type: "segment.final",
+      segment: { id: "s1", speaker: "others", speakerKey: "others:2", utterance: "u1", text: "Sure.", startMs: 10, endMs: 90 },
+    });
+    ws.say({ type: "translation.final", id: "t1", segmentId: "s1", utterance: "u1", speakerKey: "others:2", text: "Claro." });
+    ws.say({ type: "speaker.merged", from: "others:2", to: "others:1" });
+    ws.say({ type: "something.new", x: 1 });
+    expect(meeting()?.translation.turns).toMatchObject([
+      { original: "Sure.", translation: "Claro.", speakerKey: "others:1", status: "final" },
+    ]);
+    expect(meeting()?.segments[0]?.speakerKey).toBe("others:1");
+  });
+
+  it("restores translation from ready after a drop, without asking again", async () => {
+    const { live, meeting, ws } = await started();
+    live.toggleTranslation();
+    ws.say({ type: "translation.state", on: true });
+    ws.say({ type: "segment.partial", speaker: "others", speakerKey: "others:0", utterance: "u1", text: "We could" });
+    vi.useFakeTimers();
+    try {
+      ws.drop();
+      expect(meeting()?.phase).toBe("reconnecting");
+      await vi.advanceTimersByTimeAsync(1500);
+    } finally {
+      vi.useRealTimers();
+    }
+    const back = FakeWs.instances[1]!;
+    back.say({ type: "ready", elapsedMs: 5000, translation: { on: true, direction: "others_to_native" }, diarization: true });
+    expect(meeting()).toMatchObject({ phase: "live", translation: { on: true, turns: [{ status: "cut", original: "We could" }] } });
+    expect(asked(back)).toEqual([]);
+  });
+
+  it("keeps the meeting going on translation errors", async () => {
+    const { meeting, ws } = await started();
+    ws.say({ type: "translation.state", on: true });
+    ws.say({ type: "error", code: "translation_failed" });
+    ws.say({ type: "error", code: "translation_limit" });
+    expect(meeting()).toMatchObject({ error: null, phase: "live", translation: { on: true, failures: 1, limited: true } });
+    ws.say({ type: "error", code: "translation_unavailable", reason: "same_language" });
+    expect(meeting()).toMatchObject({ error: null, translation: { on: false, unavailable: "same_language" } });
   });
 
   it("deletes the empty meeting when starting fails", async () => {

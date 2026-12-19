@@ -8,6 +8,10 @@ export type Capabilities = {
   summary: boolean;
   translate: boolean;
   demoMode: boolean;
+  /** Live translation in the meeting card (#97). Missing from older API versions: off. */
+  liveTranslation?: boolean;
+  /** The other people's voices are told apart. Missing from older API versions. */
+  diarization?: boolean;
 };
 
 export type CapabilityWarning = "capsHintsOff" | "capsSummaryOff" | "capsSttFake";
