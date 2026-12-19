@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "check:stt": "tsx src/scripts/check-stt.ts",
+    "check:translate": "tsx src/scripts/check-translate.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx src/db/cli.ts up",
     "db:rollback": "tsx src/db/cli.ts down",

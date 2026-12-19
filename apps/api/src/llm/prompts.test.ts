@@ -45,4 +45,93 @@ describe("anthropic client", () => {
     await expect(llm.json(req(tier))).resolves.toEqual({ ok: true });
     await expect(llm.json(req(tier, { timeoutMs: 8000, maxRetries: 0 }))).resolves.toEqual({ ok: true });
   });
+
+  describe("stream", () => {
+    const vars = { from: "inglês", to: "português", code: "pt" };
+    const sse = (events: object[]) => events.map((e) => `event: ${(e as { type: string }).type}\ndata: ${JSON.stringify(e)}\n\n`).join("");
+    const start = [
+      {
+        type: "message_start",
+        message: {
+          id: "m",
+          type: "message",
+          role: "assistant",
+          model: "m",
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 1, output_tokens: 0 },
+        },
+      },
+      { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+      ...["Bom", " dia"].map((text) => ({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } })),
+    ];
+    const end = (stop_reason: string) => [
+      { type: "content_block_stop", index: 0 },
+      { type: "message_delta", delta: { stop_reason, stop_sequence: null }, usage: { output_tokens: 2 } },
+      { type: "message_stop" },
+    ];
+    const streamOf = (body: string | ReadableStream, status = 200) =>
+      new Response(body, { status, headers: { "content-type": status === 200 ? "text/event-stream" : "application/json" } });
+
+    function setup(respond: (signal?: AbortSignal | null) => Response, fastModel = "claude-haiku-5-5") {
+      const sent: Record<string, unknown>[] = [];
+      const llm = createAnthropicLlm({
+        apiKey: "sk-ant-test",
+        fastModel,
+        smartModel: "s",
+        fetch: async (_url, init) => {
+          sent.push(JSON.parse(String(init?.body)));
+          return respond(init?.signal);
+        },
+      });
+      const run = async (extra: { signal?: AbortSignal; timeoutMs?: number } = {}, onChunk?: () => void) => {
+        const got: string[] = [];
+        for await (const c of llm.stream({ tier: "fast", prompt: "translate.v1", vars, input: "x", maxTokens: 10, ...extra })) {
+          got.push(c);
+          onChunk?.();
+        }
+        return got;
+      };
+      return { run, sent };
+    }
+    /** Sends the beginning and then hangs, like a stalled connection; a real fetch breaks the body on abort. */
+    const stalled = (signal?: AbortSignal | null) =>
+      streamOf(
+        new ReadableStream({
+          start(c) {
+            c.enqueue(new TextEncoder().encode(sse(start)));
+            signal?.addEventListener("abort", () => c.error(signal.reason));
+          },
+        }),
+      );
+
+    it("gives the text in pieces, with the languages in the prompt and thinking off on Haiku 5.5", async () => {
+      const { run, sent } = setup(() => streamOf(sse([...start, ...end("end_turn")])));
+      expect(await run()).toEqual(["Bom", " dia"]);
+      expect(sent[0]).toMatchObject({ stream: true, thinking: { type: "disabled" }, output_config: { effort: "low" } });
+      expect(sent[0]!.system).toContain("de inglês para português");
+    });
+
+    it("does not send `thinking` to models that refuse to turn it off", async () => {
+      const { run, sent } = setup(() => streamOf(sse([...start, ...end("end_turn")])), "claude-sonnet-5-5");
+      await run();
+      expect(sent[0]).not.toHaveProperty("thinking");
+    });
+
+    it("turns every bad ending into a typed error, and never retries", async () => {
+      const ending = (reason: string) => setup(() => streamOf(sse([...start, ...end(reason)]))).run();
+      await expect(ending("refusal")).rejects.toMatchObject({ code: "refused" });
+      await expect(ending("max_tokens")).rejects.toMatchObject({ code: "truncated" });
+      await expect(setup(() => streamOf(sse(start))).run()).rejects.toMatchObject({ code: "request_failed" }); // cut in the middle
+      const down = setup(() => streamOf('{"type":"error","error":{"type":"overloaded_error","message":"x"}}', 529));
+      await expect(down.run()).rejects.toMatchObject({ code: "request_failed", status: 529 });
+      expect(down.sent).toHaveLength(1);
+    });
+
+    it("stops when cancelled and when it takes too long", async () => {
+      const abort = new AbortController();
+      await expect(setup(stalled).run({ signal: abort.signal }, () => abort.abort())).rejects.toMatchObject({ code: "aborted" });
+      await expect(setup(stalled).run({ timeoutMs: 100 })).rejects.toMatchObject({ code: "timeout" });
+    });
+  });
 });

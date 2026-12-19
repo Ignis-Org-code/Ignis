@@ -14,6 +14,8 @@ describe("parseConfig", () => {
       STT_PROVIDER: "fake",
       FEATURE_AUTO_STUTTER_DETECTOR: true,
       FEATURE_DEMO_MODE: false,
+      FEATURE_LIVE_TRANSLATION: false,
+      LLM_PROVIDER: "anthropic",
     });
     expect(config.DATABASE_URL).toBeUndefined();
   });

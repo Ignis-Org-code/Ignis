@@ -4,7 +4,8 @@ import { and, asc, eq, gte, max } from "drizzle-orm";
 import { z } from "zod";
 import { requestHint, type ContextLine } from "../ai/hints.js";
 import { detectStutter } from "../ai/stutter.js";
-import { hints, meetings, segments, users } from "../db/schema.js";
+import { createTranslator, type Translator } from "../ai/translate.js";
+import { hints, meetings, segments, translations, users } from "../db/schema.js";
 import type { Llm } from "../llm/client.js";
 import { toAuthUser } from "../auth/routes.js";
 import { endLiveMeeting } from "../meetings/service.js";
@@ -16,14 +17,18 @@ import type { SttProvider, SttSpeakerId, SttStream } from "../stt/types.js";
 //
 // Client -> server
 //   binary  [channel byte: 0 = me, 1 = others][PCM s16le mono 16 kHz]   (the doc's `audio.chunk`)
-//   text    {"type":"meeting.end"}
+//   text    {"type":"meeting.end"|"hint.request"|"hint.accept"|"translation.start"|"translation.stop"}
 // Server -> client (JSON text)
-//   ready, segment.partial, segment.final, meeting.ended, error
+//   ready, segment.partial, segment.final, speaker.merged, hint.started, hint.result,
+//   translation.state, translation.partial, translation.final, meeting.ended, error
 //
 // Transcript text is never logged: it is the user's private speech.
 
 export type LiveEvent =
-  | { type: "ready"; meetingId: string; elapsedMs: number; lang: "en" | "pt" }
+  | { type: "ready"; meetingId: string; elapsedMs: number; lang: "en" | "pt"; translation: TranslationState; diarization: boolean }
+  | ({ type: "translation.state" } & TranslationState)
+  | { type: "translation.partial"; utterance: string; speakerKey: string | null; text: string; stableChars: number }
+  | { type: "translation.final"; id: string; segmentId: string; utterance: string; speakerKey: string | null; text: string }
   | { type: "segment.partial"; speaker: Speaker; speakerKey: string | null; utterance: string; text: string }
   | {
       type: "segment.final";
@@ -35,6 +40,10 @@ export type LiveEvent =
   | { type: string; [k: string]: unknown };
 
 type Speaker = "me" | "others";
+const DIRECTIONS = ["others_to_native", "me_to_meeting", "both"] as const;
+type Direction = (typeof DIRECTIONS)[number];
+type TranslationState = { on: boolean; direction: Direction };
+const TRANSLATION_OFF: TranslationState = { on: false, direction: "others_to_native" };
 const CHANNELS: Speaker[] = ["me", "others"];
 const MAX_CHUNK_BYTES = 64 * 1024;
 // Provider errors that retrying cannot fix (bad key, no quota...). Anything else is retried after a pause.
@@ -63,6 +72,8 @@ export async function registerLive(
     autoStutter: boolean;
     /** Tell the voices on the "others" channel apart (needs a provider that can). */
     diarize: boolean;
+    /** FEATURE_LIVE_TRANSLATION. */
+    liveTranslation: boolean;
     graceMs: number;
     tokens: WsTokens;
     /** Ping interval; a socket that has not answered the previous ping by the next one is closed. */
@@ -77,6 +88,9 @@ export async function registerLive(
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event));
   };
 
+  // Whether translation is on belongs to the meeting, not to the socket: it is still on after a reconnect.
+  const translating = new Map<string, TranslationState>();
+
   // A meeting with no socket (tab closed, network gone, server restarted) gets a grace period to come
   // back; after that it is ended and summarized like a normal end. Times are kept in memory: after a
   // restart the clock starts again, which only gives people a little more time to reconnect.
@@ -85,10 +99,12 @@ export async function registerLive(
   const sweep = async (nowMs = Date.now()) => {
     if (sweeping) return;
     sweeping = true;
+    const known = [...translating.keys()]; // before the query, so a meeting started meanwhile is not forgotten
     try {
       const live = await app.db.select({ id: meetings.id, userId: meetings.userId }).from(meetings).where(eq(meetings.status, "live"));
       const liveIds = new Set(live.map((m) => m.id));
       for (const id of orphans.keys()) if (!liveIds.has(id)) orphans.delete(id);
+      for (const id of known) if (!liveIds.has(id)) translating.delete(id);
       for (const m of live) {
         if (sockets.has(m.id)) {
           orphans.delete(m.id);
@@ -274,10 +290,91 @@ export async function registerLive(
         return u.id;
       };
 
+      // ---- live translation (#94)
+      let translator: Translator | null = null;
+      const translationState = () => translating.get(meeting.id) ?? TRANSLATION_OFF;
+      const openTranslator = (llm: Llm) =>
+        createTranslator({
+          llm,
+          on: {
+            draft: (d) => sendTo(socket, { type: "translation.partial", ...d }),
+            timing: (x) => app.log[x.kind === "final" ? "info" : "debug"]({ meetingId: meeting.id, ...x }, "translation"),
+            draftFailed: (x) => app.log.warn({ meetingId: meeting.id, ...x }, "translation draft failed"),
+          },
+        });
+      /** What to translate from and to for this speaker, or null when the direction leaves them out. */
+      const route = (speaker: Speaker) => {
+        const { direction } = translationState();
+        if (direction !== "both" && (direction === "me_to_meeting") !== (speaker === "me")) return null;
+        return speaker === "me"
+          ? { from: nativeLang, to: meeting.meetingLang, direction: "me_to_meeting" as const }
+          : { from: meeting.meetingLang, to: nativeLang, direction: "others_to_native" as const };
+      };
+      const startTranslation = (direction: Direction) => {
+        const reason = !deps.llm
+          ? "no_llm"
+          : !deps.liveTranslation
+            ? "disabled"
+            : nativeLang === meeting.meetingLang
+              ? "same_language"
+              : null;
+        if (reason) return void sendTo(socket, { type: "error", code: "translation_unavailable", reason });
+        const state = { on: true, direction };
+        if (!translator || translationState().direction !== direction) {
+          translator?.stopDrafts(); // what was already confirmed still finishes
+          translator = openTranslator(deps.llm!);
+        }
+        translating.set(meeting.id, state);
+        sendTo(socket, { type: "translation.state", ...state });
+      };
+      const stopTranslation = () => {
+        translator?.stop();
+        translator = null;
+        const state = { ...translationState(), on: false };
+        translating.set(meeting.id, state);
+        sendTo(socket, { type: "translation.state", ...state });
+      };
+      const translateSegment = async (s: {
+        id: string;
+        speaker: Speaker;
+        speakerKey: string | null;
+        utterance: string;
+        text: string;
+        startMs: number;
+      }) => {
+        const way = route(s.speaker);
+        if (!translator || !way) return;
+        const { utterance, speakerKey } = s;
+        try {
+          const text = await translator.final({ utterance, speakerKey, text: s.text, from: way.from, to: way.to });
+          if (!text) return; // switched off meanwhile, or nothing but hesitation
+          const [row] = await app.db
+            .insert(translations)
+            .values({
+              meetingId: meeting.id,
+              sourceSegmentId: s.id,
+              sourceText: s.text,
+              translatedText: text,
+              direction: way.direction,
+              atMs: s.startMs,
+            })
+            .returning({ id: translations.id });
+          sendTo(socket, { type: "translation.final", id: row!.id, segmentId: s.id, utterance, speakerKey, text });
+        } catch (err) {
+          app.log.warn(
+            { meetingId: meeting.id, segmentId: s.id, code: (err as { code?: string }).code ?? (err as Error).name },
+            "translation failed",
+          );
+          sendTo(socket, { type: "error", code: "translation_failed", segmentId: s.id, utterance });
+        }
+      };
+      if (deps.llm && translationState().on) translator = openTranslator(deps.llm);
+
       const lastPartial: Partial<Record<Speaker, { text: string; session: number; voice: SttSpeakerId | null | undefined }>> = {};
       const saveFinal = (speaker: Speaker, text: string, voice: number | null) => {
         lastPartial[speaker] = undefined;
         const utterance = utteranceFor(speaker, "final");
+        translator?.confirm(utterance);
         const endMs = elapsed();
         recent.push({ speaker, text, endMs });
         if (recent.length > 60) recent.shift();
@@ -288,12 +385,11 @@ export async function registerLive(
           .insert(segments)
           .values({ meetingId: meeting.id, speaker, speakerIdx: voice, text, lang: meeting.meetingLang, startMs, endMs })
           .returning({ id: segments.id })
-          .then(([row]) =>
-            sendTo(socket, {
-              type: "segment.final",
-              segment: { id: row!.id, speaker, speakerKey: speakerKey(speaker, voice), utterance, text, startMs, endMs },
-            }),
-          )
+          .then(([row]) => {
+            const segment = { id: row!.id, speaker, speakerKey: speakerKey(speaker, voice), utterance, text, startMs, endMs };
+            sendTo(socket, { type: "segment.final", segment });
+            void translateSegment(segment);
+          })
           .catch((err: unknown) => {
             app.log.error({ err: (err as Error).name, meetingId: meeting.id }, "live: could not save segment");
             sendTo(socket, { type: "error", code: "segment_not_saved" });
@@ -317,13 +413,14 @@ export async function registerLive(
                   lastPartial[speaker] = { text, session, voice: id };
                   if (speaker === "me" && text !== stuck.partial)
                     Object.assign(stuck, { partial: text, changedAtMs: Date.now(), version: stuck.version + 1 });
-                  sendTo(socket, {
-                    type: "segment.partial",
-                    speaker,
+                  const said = {
                     speakerKey: speakerKey(speaker, voiceOf(speaker, session, id)),
                     utterance: utteranceFor(speaker, "partial"),
                     text,
-                  });
+                  };
+                  sendTo(socket, { type: "segment.partial", speaker, ...said });
+                  const way = translator && route(speaker);
+                  if (way) translator?.partial({ ...said, from: way.from, to: way.to });
                 },
                 onFinal: (text, id) => saveFinal(speaker, text, voiceOf(speaker, session, id)),
                 onSpeakersMerged: (from, to) => mergeVoices(session, from, to),
@@ -368,7 +465,9 @@ export async function registerLive(
         } catch {
           return;
         }
-        const m = msg as { type?: string; hintId?: unknown };
+        const m = msg as { type?: string; hintId?: unknown; direction?: unknown };
+        if (m.type === "translation.start") startTranslation(DIRECTIONS.find((d) => d === m.direction) ?? "others_to_native");
+        if (m.type === "translation.stop") stopTranslation();
         if (m.type === "hint.request") void runHint("manual");
         if (m.type === "hint.accept" && typeof m.hintId === "string" && z.uuid().safeParse(m.hintId).success) {
           void app.db
@@ -379,12 +478,14 @@ export async function registerLive(
         }
         if (msg.type === "meeting.end") {
           ended = true;
+          translator?.stopDrafts(); // what is confirmed from here on is still translated, for the report
           void (async () => {
             await closeStreams();
             // Let the finals that the providers flush on close reach the database before the summary job reads it.
             await new Promise((r) => setTimeout(r, 1500));
             const r = await endLiveMeeting(app.db, user.id, meeting.id);
             if (r.ok) app.jobs.enqueue(meeting.id);
+            translating.delete(meeting.id);
             sendTo(socket, r.ok ? { type: "meeting.ended", status: r.meeting.status } : { type: "error", code: r.reason });
             socket.close(1000, "ended");
           })();
@@ -404,6 +505,7 @@ export async function registerLive(
       socket.on("close", () => {
         clearInterval(watcher);
         clearInterval(pinger);
+        translator?.stopDrafts();
         if (sockets.get(meeting.id) === socket) {
           sockets.delete(meeting.id);
           // Closed without meeting.end: the grace period for coming back starts now.
@@ -412,7 +514,14 @@ export async function registerLive(
         void closeStreams();
       });
 
-      sendTo(socket, { type: "ready", meetingId: meeting.id, elapsedMs: elapsed(), lang: meeting.meetingLang });
+      sendTo(socket, {
+        type: "ready",
+        meetingId: meeting.id,
+        elapsedMs: elapsed(),
+        lang: meeting.meetingLang,
+        translation: translationState(),
+        diarization: deps.diarize,
+      });
     },
   );
 }
