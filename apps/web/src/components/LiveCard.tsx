@@ -1,13 +1,17 @@
 // The live meeting card. It floats above every other window through the Document
 // Picture-in-Picture API (Chrome and Edge). Elsewhere, or once the person closes that window,
 // it docks in the corner of this page instead.
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { useApp } from "../lib/app-context";
 import { getMeetingNow, useIgnis, type LiveMeeting } from "../lib/ignis";
 import { liveErrorText } from "../lib/live-errors";
-import { acceptHint, askForHint, endMeeting } from "../lib/live";
+import { acceptHint, askForHint, endMeeting, toggleTranslation } from "../lib/live";
 import { hintChoices, visibleHint } from "../lib/live-hint";
+import { whyUnavailable, type UnavailableReason } from "../lib/live-translation";
+import { matches, shortcutText, useShortcuts } from "../lib/shortcuts";
+import type { T } from "../lib/i18n";
+import { TranslationPanel } from "./TranslationPanel";
 import { FlameMark, type FlameState } from "./IgnisPresence";
 
 type PipApi = { requestWindow(o?: { width?: number; height?: number }): Promise<Window>; window: Window | null };
@@ -35,12 +39,47 @@ const usePipWindow = () =>
     () => pipWin,
   );
 
+type Size = { width: number; height: number };
+const SMALL: Size = { width: 300, height: 148 };
+/** Room for the last turns of the translated conversation. */
+const LARGE: Size = { width: 380, height: 340 };
+/** The size to go back to when translation is switched off, null while the window is small. */
+let sizeBefore: Size | null = null;
+
+/**
+ * Grows the on-top window while translation is on and gives the person's size back afterwards. Browsers
+ * only allow a resize right after a click or key press inside that window; when there was none (the
+ * shortcut was used in the page, or the server changed the state), the next one there does it.
+ */
+function useWindowSize(win: Window | null, large: boolean) {
+  useEffect(() => {
+    if (!win || large === !!sizeBefore) return;
+    const stop = () => ["click", "keydown"].forEach((e) => win.removeEventListener(e, resize));
+    const resize = () => {
+      const before = { width: win.innerWidth, height: win.innerHeight };
+      const to = large ? { width: Math.max(before.width, LARGE.width), height: Math.max(before.height, LARGE.height) } : sizeBefore!;
+      try {
+        win.resizeTo(to.width + win.outerWidth - win.innerWidth, to.height + win.outerHeight - win.innerHeight);
+      } catch {
+        return; // not allowed without a click: wait for one
+      }
+      sizeBefore = large ? before : null;
+      stop();
+    };
+    ["click", "keydown"].forEach((e) => win.addEventListener(e, resize));
+    resize();
+    return stop;
+  }, [win, large]);
+}
+
 /** Opens the always-on-top window. Must run inside a click: browsers only allow it then. */
 export async function keepCardOnTop() {
   const api = window.documentPictureInPicture;
   if (!api || pipWin) return;
   try {
-    const w = await api.requestWindow({ width: 300, height: 148 });
+    const large = !!getMeetingNow()?.translation.on;
+    const w = await api.requestWindow(large ? LARGE : SMALL);
+    sizeBefore = large ? SMALL : null;
     // The new window starts blank: give it the app's fonts and styles.
     document.head.querySelectorAll('style, link[rel="stylesheet"]').forEach((n) => w.document.head.appendChild(n.cloneNode(true)));
     w.document.documentElement.dataset.theme = document.documentElement.dataset.theme ?? "dark";
@@ -106,15 +145,30 @@ export function MeetingLayer() {
   }, [win]);
 
   if (!meeting) return null;
-  if (win) return createPortal(<LiveCard m={meeting} onTop />, win.document.body);
+  if (win) return createPortal(<LiveCard m={meeting} win={win} />, win.document.body);
   return (
     <div className="live-dock">
-      <LiveCard m={meeting} onTop={false} />
+      <LiveCard m={meeting} win={null} />
     </div>
   );
 }
 
 const icons = {
+  translate: (
+    <svg
+      width="15"
+      height="15"
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3 5h11M8.5 3v2M12 5c-1 4-4 7-8 9M6 8.5c1.3 2.5 3.5 4.3 6 5.5M12 21l4.5-10L21 21M13.7 17.5h5.6" />
+    </svg>
+  ),
   hint: (
     <svg
       width="15"
@@ -153,8 +207,42 @@ const icons = {
   ),
 };
 
-function LiveCard({ m, onTop }: { m: LiveMeeting; onTop: boolean }) {
-  const { t } = useApp();
+const reasonText = (t: T, reason: UnavailableReason) =>
+  reason === "no_llm" ? t.translationNoLlm : reason === "same_language" ? t.translationSameLanguage : t.translationDisabled;
+
+/** `win` is the always-on-top window the card is in, null when docked in the page. */
+function LiveCard({ m, win }: { m: LiveMeeting; win: Window | null }) {
+  const { t, session } = useApp();
+  const onTop = !!win;
+  const keys = useShortcuts();
+  const tr = m.translation;
+  const unavailable = whyUnavailable(m, session?.nativeLang);
+  const [showReason, setShowReason] = useState(false);
+  useWindowSize(win, tr.on || tr.pending === "start");
+
+  const pressTranslate = () => {
+    if (unavailable) setShowReason((s) => !s);
+    else toggleTranslation();
+  };
+  // Shortcuts work in this page and in the on-top window.
+  const onKey = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    onKey.current = (e) => {
+      const action = matches(e, keys.translate) ? pressTranslate : matches(e, keys.hint) ? askForHint : null;
+      if (!action) return;
+      e.preventDefault();
+      if (!e.repeat && !(action === askForHint && m.finding)) action();
+    };
+  });
+  useEffect(() => {
+    const listen = (e: KeyboardEvent) => onKey.current(e);
+    const targets = [window, ...(win ? [win] : [])];
+    targets.forEach((w) => w.addEventListener("keydown", listen));
+    return () => targets.forEach((w) => w.removeEventListener("keydown", listen));
+  }, [win]);
+
+  const key = (a: keyof typeof keys) => shortcutText(keys[a], t.shortcutSpace);
+  const translateLabel = tr.pending === "start" ? t.liveTranslateStarting : tr.on ? t.liveTranslateOn : t.liveTranslate;
   const now = useNow(1000);
   const shown = visibleHint(m, now);
   const fresh = !!shown && now - shown.shownAt < 3500;
@@ -162,7 +250,7 @@ function LiveCard({ m, onTop }: { m: LiveMeeting; onTop: boolean }) {
   const pinnable = !onTop && canKeepOnTop();
 
   return (
-    <section className={`live-card ${onTop ? "on-top" : ""}`} aria-label={t.liveCardLabel}>
+    <section className={`live-card ${onTop ? "on-top" : ""} ${tr.on ? "translating" : ""}`} aria-label={t.liveCardLabel}>
       <header className="live-head">
         <FlameMark state={flame} size={16} />
         <p className="live-state" role="status" aria-live="polite">
@@ -175,7 +263,19 @@ function LiveCard({ m, onTop }: { m: LiveMeeting; onTop: boolean }) {
             <span className="sr-only">{t.keepOnTop}</span>
           </button>
         )}
-        <button type="button" className="live-icon" onClick={askForHint} disabled={m.finding} title={t.getHint}>
+        <button
+          type="button"
+          className={`live-icon ${tr.on && tr.failures > 1 ? "failing" : ""}`}
+          aria-pressed={tr.on}
+          aria-busy={!!tr.pending}
+          aria-disabled={!!unavailable || !!tr.pending || m.phase !== "live"}
+          onClick={pressTranslate}
+          title={unavailable ? reasonText(t, unavailable) : `${translateLabel} (${key("translate")})`}
+        >
+          {tr.pending ? <span className="live-spin" aria-hidden="true" /> : icons.translate}
+          <span className="sr-only">{unavailable ? `${t.liveTranslate}. ${reasonText(t, unavailable)}` : t.liveTranslate}</span>
+        </button>
+        <button type="button" className="live-icon" onClick={askForHint} disabled={m.finding} title={`${t.getHint} (${key("hint")})`}>
           {icons.hint}
           <span className="sr-only">{t.getHint}</span>
         </button>
@@ -185,7 +285,7 @@ function LiveCard({ m, onTop }: { m: LiveMeeting; onTop: boolean }) {
         </button>
       </header>
 
-      <div className="live-word" aria-live="polite">
+      <div className={`live-word ${tr.on && !shown && !m.finding ? "idle" : ""}`} aria-live="polite">
         {shown ? (
           <div key={shown.id} className={`live-hint ${m.finding ? "dim" : ""}`}>
             {hintChoices(shown).map((c, i) => {
@@ -213,8 +313,15 @@ function LiveCard({ m, onTop }: { m: LiveMeeting; onTop: boolean }) {
             })}
           </div>
         ) : (
-          <p className="live-empty">{m.finding ? `${t.thinkingHint}…` : t.liveEmpty}</p>
+          (m.finding || !tr.on) && <p className="live-empty">{m.finding ? `${t.thinkingHint}…` : t.liveEmpty}</p>
         )}
+      </div>
+
+      {tr.on && <TranslationPanel m={m} />}
+      <div className="live-notes" role="status">
+        {showReason && unavailable && <p className="live-note">{reasonText(t, unavailable)}</p>}
+        {tr.on && tr.failures > 0 && <p className="live-note">{t.translationFailed}</p>}
+        {tr.on && tr.limited && <p className="live-note">{t.translationLimited}</p>}
       </div>
 
       {m.error && m.error !== "hints_unavailable" && (

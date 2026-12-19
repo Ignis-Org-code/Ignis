@@ -2,10 +2,25 @@
 // Shapes mirror what the API should return; see src/lib/api.ts.
 
 export type Speaker = "me" | "others";
-export type Segment = { id: string; speaker: Speaker; text: string; startMs: number };
+export type Segment = {
+  id: string;
+  speaker: Speaker;
+  /** Which voice it was (lib/speakers.ts). null: the service could not tell. Missing in samples. */
+  speakerKey?: string | null;
+  text: string;
+  startMs: number;
+};
 export type HintUsed = { atMs: number; suggestion: string; gloss: string; trigger: "auto" | "manual"; accepted: boolean };
 export type TranslationDirection = "othersToNative" | "meToMeeting";
-export type Translation = { id: string; atMs: number; direction: TranslationDirection; sourceText: string; translatedText: string };
+export type Translation = {
+  id: string;
+  atMs: number;
+  direction: TranslationDirection;
+  /** The transcript line it translates, when it is still there. */
+  segmentId?: string | null;
+  sourceText: string;
+  translatedText: string;
+};
 export type Summary = { executive: string; topics: string[]; decisions: string[]; nextSteps: string[] };
 export type SpeechMetrics = {
   minutesSpoken: number;

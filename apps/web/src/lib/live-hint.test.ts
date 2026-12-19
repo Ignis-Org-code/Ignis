@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { noTranslation } from "./live-translation";
 import type { LiveHint, LiveMeeting } from "./ignis";
 import { HINT_VISIBLE_MS, hintChoices, markUsed, visibleHint } from "./live-hint";
 
@@ -18,6 +19,9 @@ const hint = (over: Partial<LiveHint> = {}): LiveHint => ({
 });
 const meeting = (over: Partial<LiveMeeting> = {}): LiveMeeting => ({
   id: "m1",
+  lang: "en",
+  caps: null,
+  translation: noTranslation,
   startedAt: 0,
   hints: [hint()],
   finding: false,

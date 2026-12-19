@@ -2,21 +2,45 @@
 // sends 16 kHz PCM and turns what comes back into the state the card and the room page show.
 //
 // Wire format (see apps/api/src/live/gateway.ts):
-//   up   binary [channel 0 = me | 1 = others][PCM s16le mono 16 kHz]   text {"type":"meeting.end"|"hint.request"|"hint.accept"}
-//   down ready, segment.partial, segment.final, hint.started, hint.result, meeting.ended, error
+//   up   binary [channel 0 = me | 1 = others][PCM s16le mono 16 kHz]
+//        text {"type":"meeting.end"|"hint.request"|"hint.accept"|"translation.start"|"translation.stop"}
+//   down ready, segment.partial, segment.final, speaker.merged, hint.started, hint.result,
+//        translation.state, translation.partial, translation.final, meeting.ended, error
+// Events this version does not know are ignored.
 //
 // If the connection drops the meeting carries on: the socket comes back by itself (socket-link.ts)
 // and audio said while it was down is dropped, not queued.
 import { CaptureError, createSilenceWatch, micErrorCode } from "./capture";
 import { ApiError, http } from "./http";
-import { pushToast, setMeeting, updateMeeting, type LiveHint } from "./ignis";
+import { getMeetingNow, pushToast, setMeeting, updateMeeting, type LiveHint } from "./ignis";
 import { markUsed } from "./live-hint";
+import {
+  cutLive,
+  mergeSpeakers,
+  noTranslation,
+  onDraft,
+  onPartial,
+  onSegment,
+  onTranslated,
+  onTranslationError,
+  setState,
+  type Direction,
+  type LiveTranslation,
+} from "./live-translation";
+import type { Capabilities } from "./capabilities";
 import { createLink, LinkRejected, type Link, type LinkState } from "./socket-link";
 
 type Event =
-  | { type: "ready"; elapsedMs?: number }
-  | { type: "segment.partial"; speaker: "me" | "others"; text: string }
-  | { type: "segment.final"; segment: { id: string; speaker: "me" | "others"; text: string; startMs: number } }
+  | { type: "ready"; elapsedMs?: number; translation?: { on?: boolean; direction?: string }; diarization?: boolean }
+  | { type: "segment.partial"; speaker: "me" | "others"; speakerKey?: string | null; utterance?: string; text: string }
+  | {
+      type: "segment.final";
+      segment: { id: string; speaker: "me" | "others"; speakerKey?: string | null; utterance?: string; text: string; startMs: number };
+    }
+  | { type: "speaker.merged"; from: string; to: string }
+  | { type: "translation.state"; on: boolean; direction?: string }
+  | { type: "translation.partial"; utterance: string; speakerKey?: string | null; text: string; stableChars?: number }
+  | { type: "translation.final"; id: string; segmentId: string; utterance?: string; speakerKey?: string | null; text: string }
   | { type: "hint.started" }
   | {
       type: "hint.result";
@@ -24,7 +48,7 @@ type Event =
       hint: { id: string; trigger: "auto" | "manual"; atMs: number; suggestions: { suggestion: string; gloss_pt: string }[] } | null;
     }
   | { type: "meeting.ended"; status: string }
-  | { type: "error"; code: string };
+  | { type: "error"; code: string; reason?: string; utterance?: string; segmentId?: string };
 
 type Capture = { stop: () => void };
 let link: Link | null = null;
@@ -65,6 +89,8 @@ export async function listMics(): Promise<{ id: string; label: string }[]> {
 
 export type StartOptions = {
   language: "en" | "pt";
+  /** What the server can do, if it already answered. */
+  capabilities?: Capabilities | null;
   /**
    * The tab/system audio request (the "others" channel), already started by the caller with
    * `grabTabAudio()` inside the click, because browsers only open that picker right after a click.
@@ -111,6 +137,10 @@ export async function startLiveMeeting(opts: StartOptions): Promise<void> {
     created = currentId = meeting.id;
     setMeeting({
       id: meeting.id,
+      lang: opts.language,
+      caps: opts.capabilities ?? null,
+      diarization: opts.capabilities?.diarization,
+      translation: noTranslation,
       startedAt: Date.now(),
       hints: [],
       finding: false,
@@ -188,6 +218,7 @@ function onLinkState(meetingId: string) {
   return (state: LinkState) => {
     if (state === "open" && everOpened) updateMeeting((m) => (m.phase === "ending" ? m : { ...m, phase: "live", error: null }));
     if (state === "open") everOpened = true;
+    if (state === "reconnecting" || state === "lost") patchTranslation((tr) => ({ ...cutLive(tr), pending: null }));
     if (state === "reconnecting") updateMeeting((m) => (m.phase === "ending" ? m : { ...m, phase: "reconnecting" }));
     if (state === "lost") updateMeeting((m) => ({ ...m, phase: m.phase === "ending" ? "ending" : "lost", error: "connection_lost" }));
     if (state === "rejected") {
@@ -250,16 +281,27 @@ function onMessage(meetingId: string) {
   };
 }
 
+const patchTranslation = (patch: (tr: LiveTranslation) => LiveTranslation) =>
+  updateMeeting((m) => ({ ...m, translation: patch(m.translation) }));
+
 function handle(ev: Event, meetingId: string) {
   switch (ev.type) {
     case "ready":
       // After a reconnect the server says how far into the meeting we are, so the clock stays right.
       if (typeof ev.elapsedMs === "number") updateMeeting((m) => ({ ...m, startedAt: Date.now() - ev.elapsedMs! }));
+      // Same for translation: it says whether it is on, so a reconnect never sends translation.start again.
+      updateMeeting((m) => ({
+        ...m,
+        diarization: ev.diarization ?? m.diarization,
+        translation: setState({ ...m.translation, unavailable: null }, ev.translation),
+      }));
       break;
     case "segment.partial":
       updateMeeting((m) => ({
         ...m,
         partial: { ...m.partial, [ev.speaker]: ev.text },
+        partialKey: ev.speaker === "others" ? ev.speakerKey : m.partialKey,
+        translation: onPartial(m.translation, ev, Date.now() - m.startedAt),
         meSpokeAt: ev.speaker === "me" ? Date.now() : m.meSpokeAt,
       }));
       break;
@@ -268,8 +310,26 @@ function handle(ev: Event, meetingId: string) {
         ...m,
         segments: [...m.segments, ev.segment],
         partial: { ...m.partial, [ev.segment.speaker]: undefined },
+        translation: onSegment(m.translation, ev.segment),
         meSpokeAt: ev.segment.speaker === "me" ? Date.now() : m.meSpokeAt,
       }));
+      break;
+    case "speaker.merged":
+      updateMeeting((m) => ({
+        ...m,
+        segments: mergeSpeakers(m.segments, ev.from, ev.to),
+        partialKey: m.partialKey === ev.from ? ev.to : m.partialKey,
+        translation: { ...m.translation, turns: mergeSpeakers(m.translation.turns, ev.from, ev.to) },
+      }));
+      break;
+    case "translation.state":
+      patchTranslation((tr) => setState(tr, ev));
+      break;
+    case "translation.partial":
+      updateMeeting((m) => ({ ...m, translation: onDraft(m.translation, ev, Date.now() - m.startedAt) }));
+      break;
+    case "translation.final":
+      patchTranslation((tr) => onTranslated(tr, ev));
       break;
     case "hint.started":
       updateMeeting((m) => ({ ...m, finding: true }));
@@ -293,7 +353,10 @@ function handle(ev: Event, meetingId: string) {
       break;
     }
     case "error":
-      updateMeeting((m) => ({ ...m, finding: false, error: ev.code }));
+      updateMeeting((m) => {
+        const translation = onTranslationError(m.translation, ev);
+        return translation ? { ...m, translation } : { ...m, finding: false, error: ev.code };
+      });
       break;
     case "meeting.ended": {
       const cb = onEnded;
@@ -348,6 +411,7 @@ function pipe(stream: MediaStream, channel: 0 | 1): Capture {
 }
 
 function teardown() {
+  clearTimeout(answerTimer);
   mic?.stop();
   tab?.stop();
   mic = tab = null;
@@ -357,6 +421,22 @@ function teardown() {
   link?.close();
   link = null;
 }
+
+/** A click the server never answers (dropped, or an API without live translation) is undone after this long. */
+export const TRANSLATION_ANSWER_MS = 8000;
+
+/** Asks the server to switch live translation on or off. The card changes when the server answers. */
+export function toggleTranslation(direction: Direction = "others_to_native") {
+  const m = getMeetingNow();
+  if (!m || m.phase !== "live" || m.translation.pending) return;
+  const { on } = m.translation;
+  const sent = link?.send(JSON.stringify(on ? { type: "translation.stop" } : { type: "translation.start", direction }));
+  if (!sent) return;
+  patchTranslation((tr) => ({ ...tr, pending: on ? "stop" : "start" }));
+  clearTimeout(answerTimer);
+  answerTimer = setTimeout(() => patchTranslation((tr) => ({ ...tr, pending: null })), TRANSLATION_ANSWER_MS);
+}
+let answerTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** The person asked for a word (manual hint). */
 export function askForHint() {

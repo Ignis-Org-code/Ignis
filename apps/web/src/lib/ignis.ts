@@ -1,6 +1,8 @@
 // What Ignis is doing right now, shared by the floating presence pill and the live meeting card.
 // A tiny external store (no context) so api.ts and non-React code can report work too.
 import { useSyncExternalStore } from "react";
+import type { Capabilities } from "./capabilities";
+import type { LiveTranslation } from "./live-translation";
 
 /** AI work the pill can name. Add a key here and a label in i18n (`thinking*`). */
 export type JobKind = "summary" | "hint" | "practice";
@@ -19,11 +21,17 @@ export type LiveHint = {
   used?: string;
 };
 
-export type LiveSegment = { id: string; speaker: "me" | "others"; text: string; startMs: number };
+export type LiveSegment = { id: string; speaker: "me" | "others"; speakerKey?: string | null; text: string; startMs: number };
 
 export type LiveMeeting = {
   /** Meeting id on the server. */
   id: string;
+  /** The language the meeting is held in. */
+  lang: "en" | "pt";
+  /** What the server can do, null when it did not answer. */
+  caps: Capabilities | null;
+  /** The server tells the other people's voices apart. Undefined when it did not say. */
+  diarization?: boolean;
   startedAt: number;
   hints: LiveHint[];
   /** Ignis is looking for a word right now. */
@@ -34,6 +42,9 @@ export type LiveMeeting = {
   meSpokeAt?: number;
   /** The sentence being said right now on each channel (replaced as the words arrive). */
   partial: { me?: string; others?: string };
+  /** The voice behind the sentence being said on the "others" channel, null while unknown. */
+  partialKey?: string | null;
+  translation: LiveTranslation;
   /**
    * connecting: socket opening · live: listening · reconnecting: connection dropped, trying again ·
    * lost: gave up reconnecting · ending: closing and queueing the summary.

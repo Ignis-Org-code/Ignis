@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { useApp } from "../lib/app-context";
 import { endMeetingById, getMeeting, markForTraining, reprocessMeeting } from "../lib/api";
+import { SpeakerTag } from "../components/SpeakerTag";
+import { hasVoices, keyOf, speakerName } from "../lib/speakers";
 import { watchMeeting } from "../lib/watch";
 import type { MeetingDetail, SpeechMetrics, Summary } from "../lib/meeting-data";
 
@@ -266,6 +268,10 @@ function Hints({ m }: { m: MeetingDetail }) {
 
 function Translations({ m }: { m: MeetingDetail }) {
   const { t } = useApp();
+  const numbered = hasVoices(m.transcript);
+  const lines = new Map(m.transcript.map((s) => [s.id, s]));
+  const keyFor = (x: MeetingDetail["translations"][number]) =>
+    keyOf(lines.get(x.segmentId ?? "") ?? { speaker: x.direction === "meToMeeting" ? "me" : "others" });
   return (
     <section className="panel" aria-labelledby="tr-h">
       <h2 id="tr-h" className="panel-title">
@@ -278,7 +284,8 @@ function Translations({ m }: { m: MeetingDetail }) {
           {m.translations.map((x) => (
             <li key={x.id}>
               <p className="small muted">
-                {clock(x.atMs)} · {x.direction === "othersToNative" ? t.dirOthersToNative : t.dirMeToMeeting}
+                <SpeakerTag speakerKey={keyFor(x)} name={speakerName(t, keyFor(x), numbered)} /> · {clock(x.atMs)} ·{" "}
+                {x.direction === "othersToNative" ? t.dirOthersToNative : t.dirMeToMeeting}
               </p>
               <p className="said-plain">{x.sourceText}</p>
               <p className="translated">{x.translatedText}</p>
@@ -293,6 +300,8 @@ function Translations({ m }: { m: MeetingDetail }) {
 function Transcript({ m }: { m: MeetingDetail }) {
   const { t } = useApp();
   const [open, setOpen] = useState(false);
+  const numbered = hasVoices(m.transcript);
+  const translated = new Map(m.translations.map((x) => [x.segmentId, x.translatedText]));
   return (
     <section className="panel" aria-labelledby="tx-h">
       <div className="row-between">
@@ -308,9 +317,11 @@ function Transcript({ m }: { m: MeetingDetail }) {
           {m.transcript.map((s) => (
             <li key={s.id} className={s.speaker}>
               <span className="who small">
-                {s.speaker === "me" ? t.speakerMe : t.speakerOthers} <span className="muted">{clock(s.startMs)}</span>
+                <SpeakerTag speakerKey={keyOf(s)} name={speakerName(t, keyOf(s), numbered)} />{" "}
+                <span className="muted">{clock(s.startMs)}</span>
               </span>
               <p>{s.text}</p>
+              {translated.has(s.id) && <p className="translated small">{translated.get(s.id)}</p>}
             </li>
           ))}
         </ol>

@@ -10,6 +10,9 @@ import { isUnreachable } from "../lib/http";
 import { endMeeting, grabTabAudio, listMics, preferredMic, reopenMic, setPreferredMic, shareTabAgain, startLiveMeeting } from "../lib/live";
 import { go } from "../lib/router";
 import { canKeepOnTop, keepCardOnTop } from "../components/LiveCard";
+import { ShortcutsPanel } from "../components/ShortcutsPanel";
+import { SpeakerTag } from "../components/SpeakerTag";
+import { hasVoices, keyOf, speakerName } from "../lib/speakers";
 import { PageHead } from "../components/bits";
 import { capabilityWarnings, getCapabilities, type Capabilities } from "../lib/capabilities";
 
@@ -46,7 +49,13 @@ export function Room() {
     const tabAudio = shareTab ? grabTabAudio() : undefined;
     void keepCardOnTop();
     try {
-      await startLiveMeeting({ language, tabAudio, onEnded: (id) => (watchMeeting(id), go(`reports/${id}`)), onGone: () => go("reports") });
+      await startLiveMeeting({
+        language,
+        capabilities: caps,
+        tabAudio,
+        onEnded: (id) => (watchMeeting(id), go(`reports/${id}`)),
+        onGone: () => go("reports"),
+      });
     } catch (err) {
       setFailed(err instanceof CaptureError ? err.code : isUnreachable(err) ? "unreachable" : "start_failed");
     } finally {
@@ -122,6 +131,7 @@ export function Room() {
       </section>
 
       {meeting && <LiveTranscript m={meeting} />}
+      <ShortcutsPanel />
     </>
   );
 }
@@ -167,7 +177,12 @@ function ErrorAction({ code }: { code: string }) {
 
 function LiveTranscript({ m }: { m: LiveMeeting }) {
   const { t } = useApp();
-  const who = (s: "me" | "others") => (s === "me" ? t.liveMe : t.liveOthers);
+  const numbered = hasVoices(m.segments, m.diarization);
+  const who = (key: string | null, unknown?: string) => (
+    <span className="who small">
+      <SpeakerTag speakerKey={key} name={speakerName(t, key, numbered, unknown)} />
+    </span>
+  );
   const partials = (["me", "others"] as const).flatMap((s) => (m.partial[s] ? [{ speaker: s, text: m.partial[s]! }] : []));
   // Keep the newest words in view. Scrolling up to reread pauses this; going back to the end resumes it.
   const listRef = useRef<HTMLOListElement>(null);
@@ -210,13 +225,13 @@ function LiveTranscript({ m }: { m: LiveMeeting }) {
         >
           {m.segments.map((s) => (
             <li key={s.id} className={s.speaker}>
-              <span className="who small">{who(s.speaker)}</span>
+              {who(keyOf(s))}
               <p>{s.text}</p>
             </li>
           ))}
           {partials.map((p) => (
             <li key={`partial-${p.speaker}`} className={p.speaker}>
-              <span className="who small">{who(p.speaker)}</span>
+              {who(keyOf({ speaker: p.speaker, speakerKey: p.speaker === "others" ? m.partialKey : "me" }), "…")}
               <p className="muted">{p.text}</p>
             </li>
           ))}
