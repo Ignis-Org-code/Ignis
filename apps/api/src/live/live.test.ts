@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import WebSocket from "ws";
 import { buildApp } from "../app.js";
 import { openDb, type DbHandle } from "../db/client.js";
@@ -8,6 +8,7 @@ import { SAMPLE, seedSampleData } from "../db/seed.js";
 import { meetings, segments } from "../db/schema.js";
 import { createFakeLlm } from "../llm/fake.js";
 import { createFakeStt } from "../stt/fake.js";
+import type { SttHandlers, SttStream } from "../stt/types.js";
 import { hints } from "../db/schema.js";
 
 // Loose on purpose: tests poke at fields of many event shapes.
@@ -373,5 +374,173 @@ describe("live socket", () => {
     } finally {
       await spying.close();
     }
+  });
+
+  describe("voices", () => {
+    type Open = (o: { lang: string; diarize?: boolean }, h: SttHandlers) => Promise<SttStream>;
+    /** A server whose speech service is scripted, with one logged-in person and helpers to talk to it. */
+    async function scripted(open: Open) {
+      const server = await buildApp({
+        db: handle.db,
+        webOrigin: ORIGIN,
+        auth: { sessionSecret: "s".repeat(32), secureCookies: false },
+        features: { diarization: true },
+        stt: { name: "scripted", open },
+      });
+      await server.listen({ port: 0, host: "127.0.0.1" });
+      const c = cookieOf(
+        await server.inject({ method: "POST", url: "/auth/login", payload: { email: SAMPLE.email, password: SAMPLE.password } }),
+      );
+      const create = async () =>
+        (await server.inject({ method: "POST", url: "/meetings", headers: { cookie: c }, payload: { consent: true } })).json().meeting
+          .id as string;
+      const join = async (id: string) => {
+        const port = (server.server.address() as { port: number }).port;
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/meetings/${id}`, { headers: { cookie: c, origin: ORIGIN } });
+        const events: LiveMsg[] = [];
+        ws.on("message", (d, bin) => !bin && events.push(JSON.parse(d.toString())));
+        await new Promise((r) => ws.on("open", r));
+        return { ws, events };
+      };
+      const rows = (id: string) =>
+        handle.db.select().from(segments).where(eq(segments.meetingId, id)).orderBy(asc(segments.startMs), asc(segments.createdAt));
+      return { server, c, create, join, rows };
+    }
+
+    it("labels each voice of the other people, and keeps the microphone as me", async () => {
+      const t = await scripted(async (_o, h) => {
+        let n = 0;
+        return {
+          send() {
+            if (++n !== 1) return;
+            h.onPartial("Sure", null); // voice not known yet
+            h.onPartial("Sure thanks", "speaker_0");
+            h.onFinal("Sure thanks.", "speaker_0");
+            h.onPartial("Can you", "speaker_1");
+            h.onFinal("Can you send it?", "speaker_1");
+          },
+          close() {},
+        };
+      });
+      try {
+        const id = await t.create();
+        const { ws, events } = await t.join(id);
+        ws.send(audio(1, 100));
+        await until(() => events.filter((e) => e.type === "segment.final").length === 2);
+        const partials = events.filter((e) => e.type === "segment.partial");
+        expect(partials.map((e) => e.speakerKey)).toEqual([null, "others:0", "others:1"]);
+        const finals = events.filter((e) => e.type === "segment.final").map((e) => e.segment);
+        expect(finals.map((f) => f.speakerKey)).toEqual(["others:0", "others:1"]);
+        expect(finals[0]!.utterance).not.toBe(finals[1]!.utterance);
+        expect(partials[0]!.utterance).toBe(partials[1]!.utterance); // same sentence, voice just resolved
+        expect(partials[1]!.utterance).toBe(finals[0]!.utterance);
+
+        ws.send(audio(0, 100));
+        await until(() => events.some((e) => e.type === "segment.final" && e.segment.speaker === "me"));
+        const me = events.find((e) => e.type === "segment.final" && e.segment.speaker === "me")!;
+        expect(me.segment.speakerKey).toBe("me");
+
+        expect((await t.rows(id)).map((r) => [r.speaker, r.speakerIdx])).toEqual(
+          expect.arrayContaining([
+            ["others", 0],
+            ["others", 1],
+          ]),
+        );
+        const detail = (await t.server.inject({ method: "GET", url: `/meetings/${id}`, headers: { cookie: t.c } })).json();
+        expect(detail.segments.map((x: { speakerKey: string | null }) => x.speakerKey)).toEqual(
+          expect.arrayContaining(["others:0", "others:1"]),
+        );
+        ws.close();
+      } finally {
+        await t.server.close();
+      }
+    });
+
+    it("gives two voices confirmed together the same utterance and different speakers", async () => {
+      const t = await scripted(async (_o, h) => {
+        let n = 0;
+        return {
+          send() {
+            if (++n !== 1) return;
+            h.onFinal("Yes.", "speaker_0");
+            h.onFinal("Great, see you.", "speaker_1");
+          },
+          close() {},
+        };
+      });
+      try {
+        const { ws, events } = await t.join(await t.create());
+        ws.send(audio(1, 100));
+        await until(() => events.filter((e) => e.type === "segment.final").length === 2);
+        const [a, b] = events.filter((e) => e.type === "segment.final").map((e) => e.segment);
+        expect(a.utterance).toBe(b.utterance);
+        expect([a.speakerKey, b.speakerKey]).toEqual(["others:0", "others:1"]);
+        ws.close();
+      } finally {
+        await t.server.close();
+      }
+    });
+
+    it("rewrites earlier segments and tells the client when two voices turn out to be one", async () => {
+      const t = await scripted(async (_o, h) => {
+        let n = 0;
+        return {
+          send() {
+            if (++n === 1) {
+              h.onFinal("One.", "speaker_0");
+              h.onFinal("Two.", "speaker_1");
+            }
+            if (n === 2) h.onSpeakersMerged?.("speaker_1", "speaker_0");
+            if (n === 3) h.onFinal("Three.", "speaker_1");
+          },
+          close() {},
+        };
+      });
+      try {
+        const id = await t.create();
+        const { ws, events } = await t.join(id);
+        ws.send(audio(1, 100));
+        await until(() => events.filter((e) => e.type === "segment.final").length === 2);
+        ws.send(audio(1, 100));
+        await until(() => events.some((e) => e.type === "speaker.merged"));
+        expect(events.find((e) => e.type === "speaker.merged")).toEqual({ type: "speaker.merged", from: "others:1", to: "others:0" });
+        ws.send(audio(1, 100));
+        await until(() => events.filter((e) => e.type === "segment.final").length === 3);
+        expect(events.filter((e) => e.type === "segment.final").at(-1)!.segment.speakerKey).toBe("others:0"); // the old name now means voice 0
+        for (let i = 0; i < 50 && (await t.rows(id)).some((r) => r.speakerIdx !== 0); i++) await new Promise((r) => setTimeout(r, 50));
+        expect((await t.rows(id)).map((r) => r.speakerIdx)).toEqual([0, 0, 0]);
+        ws.close();
+      } finally {
+        await t.server.close();
+      }
+    });
+
+    it("never reuses a number after a reconnect, even if the service calls a voice by the same name again", async () => {
+      const t = await scripted(async (_o, h) => {
+        let n = 0;
+        return {
+          send() {
+            if (++n === 1) h.onFinal("Hello.", "speaker_0"); // every new session starts counting at speaker_0
+          },
+          close() {},
+        };
+      });
+      try {
+        const id = await t.create();
+        const first = await t.join(id);
+        first.ws.send(audio(1, 100));
+        await until(() => first.events.some((e) => e.type === "segment.final"));
+        first.ws.close();
+        await new Promise((r) => setTimeout(r, 200));
+
+        const second = await t.join(id);
+        second.ws.send(audio(1, 100));
+        await until(() => second.events.some((e) => e.type === "segment.final"));
+        expect(second.events.find((e) => e.type === "segment.final")!.segment.speakerKey).toBe("others:1");
+        second.ws.close();
+      } finally {
+        await t.server.close();
+      }
+    });
   });
 });

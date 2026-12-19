@@ -145,4 +145,43 @@ describe("seed and constraints", () => {
     // @ts-expect-error consentAt is required by the type as well
     await expect(db.insert(t.meetings).values({ userId: user!.id })).rejects.toThrow();
   });
+
+  it("0002 gives the other people's old segments voice 0 and leaves the microphone's alone, and rolls back", async () => {
+    const h = await openDb({});
+    try {
+      const all = readMigrations();
+      await migrateUp(
+        h.db,
+        all.filter((m) => m.tag < "0002"),
+      );
+      await h.db.execute(sql`INSERT INTO companies (id, slug, name) VALUES ('00000000-0000-0000-0000-0000000000c1', 'c', 'C')`);
+      await h.db.execute(
+        sql`INSERT INTO users (id, company_id, email) VALUES ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000000c1', 'a@example.com')`,
+      );
+      await h.db.execute(
+        sql`INSERT INTO meetings (id, user_id, consent_at) VALUES ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-0000000000a1', now())`,
+      );
+      await h.db.execute(sql`INSERT INTO segments (meeting_id, speaker, text, lang, start_ms, end_ms) VALUES
+        ('00000000-0000-0000-0000-0000000000b1', 'me', 'hi', 'en', 0, 1),
+        ('00000000-0000-0000-0000-0000000000b1', 'others', 'hello', 'en', 1, 2)`);
+
+      await migrateUp(h.db, all);
+      const rows = await q<{ speaker: string; speaker_idx: number | null }>(
+        h.db,
+        sql`SELECT speaker, speaker_idx FROM segments ORDER BY start_ms`,
+      );
+      expect(rows).toEqual([
+        { speaker: "me", speaker_idx: null },
+        { speaker: "others", speaker_idx: 0 },
+      ]);
+
+      await migrateDown(h.db, 1, all);
+      expect(await q(h.db, sql`SELECT count(*)::int AS n FROM segments`)).toEqual([{ n: 2 }]);
+      expect(
+        await q(h.db, sql`SELECT 1 FROM information_schema.columns WHERE table_name = 'segments' AND column_name = 'speaker_idx'`),
+      ).toEqual([]);
+    } finally {
+      await h.close();
+    }
+  });
 });
