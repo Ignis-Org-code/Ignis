@@ -338,4 +338,40 @@ describe("live socket", () => {
       }
     });
   });
+
+  it("asks the speech service to tell voices apart only on the channel of the other people", async () => {
+    const opens: Array<{ lang: string; diarize?: boolean }> = [];
+    const spying = await buildApp({
+      db: handle.db,
+      webOrigin: ORIGIN,
+      auth: { sessionSecret: "s".repeat(32), secureCookies: false },
+      features: { diarization: true },
+      stt: {
+        name: "spy",
+        async open(o) {
+          opens.push(o);
+          return { send() {}, close() {} };
+        },
+      },
+    });
+    await spying.listen({ port: 0, host: "127.0.0.1" });
+    try {
+      const c = cookieOf(
+        await spying.inject({ method: "POST", url: "/auth/login", payload: { email: SAMPLE.email, password: SAMPLE.password } }),
+      );
+      const id = (await spying.inject({ method: "POST", url: "/meetings", headers: { cookie: c }, payload: { consent: true } })).json()
+        .meeting.id as string;
+      const ws = new WebSocket(`ws://127.0.0.1:${(spying.server.address() as { port: number }).port}/ws/meetings/${id}`, {
+        headers: { cookie: c, origin: ORIGIN },
+      });
+      await new Promise((r) => ws.on("open", r));
+      ws.send(audio(0, 100));
+      ws.send(audio(1, 100));
+      await until(() => opens.length === 2);
+      expect(opens.map((o) => [o.diarize])).toEqual([[false], [true]]); // mic first, then the tab
+      ws.close();
+    } finally {
+      await spying.close();
+    }
+  });
 });

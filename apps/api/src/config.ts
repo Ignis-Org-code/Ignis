@@ -56,6 +56,10 @@ const schema = z
       .pipe(z.enum(["fake", "elevenlabs"], { error: 'must be "fake" or "elevenlabs"' }))
       .default("fake"),
     STT_API_KEY: z.string().min(1).optional(),
+    /** ElevenLabs model. Only `scribe_v3_live` can tell voices apart (STT_DIARIZE). */
+    STT_MODEL: z.enum(["scribe_v2_realtime", "scribe_v3_live"]).default("scribe_v2_realtime"),
+    /** Tell the voices apart on the "others" channel (Participant 1, Participant 2...). Needs STT_MODEL=scribe_v3_live. */
+    STT_DIARIZE: bool.default(false),
 
     /** How long a live meeting may stay without a socket before it is ended on its own (time to reconnect). */
     LIVE_GRACE_SECONDS: z.coerce.number().int().min(5).max(3600).default(120),
@@ -68,6 +72,13 @@ const schema = z
   .superRefine((env, ctx) => {
     if (env.STT_PROVIDER === "elevenlabs" && !env.STT_API_KEY) {
       ctx.addIssue({ code: "custom", path: ["STT_API_KEY"], message: 'is required when STT_PROVIDER is "elevenlabs"' });
+    }
+    if (env.STT_PROVIDER === "elevenlabs" && env.STT_DIARIZE && env.STT_MODEL !== "scribe_v3_live") {
+      ctx.addIssue({
+        code: "custom",
+        path: ["STT_DIARIZE"],
+        message: 'needs STT_MODEL="scribe_v3_live" (older models cannot tell voices apart)',
+      });
     }
     if (env.NODE_ENV === "production" && !env.DATABASE_URL) {
       ctx.addIssue({ code: "custom", path: ["DATABASE_URL"], message: "is required in production" });
