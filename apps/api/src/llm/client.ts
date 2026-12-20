@@ -27,13 +27,26 @@ export type LlmRequest<T> = {
   maxRetries?: number;
 };
 
+export type LlmStreamRequest = {
+  tier: LlmTier;
+  prompt: string;
+  vars?: Record<string, string>;
+  input: string;
+  maxTokens: number;
+  /** Abort what is in flight (the answer is no longer wanted). The stream then throws LlmError("aborted"). */
+  signal?: AbortSignal;
+  timeoutMs?: number;
+};
+
 export type Llm = {
   json: <T>(req: LlmRequest<T>) => Promise<T>;
+  /** Plain text as the model writes it, piece by piece. No retries: a late translation is worthless. */
+  stream: (req: LlmStreamRequest) => AsyncIterable<string>;
 };
 
 export class LlmError extends Error {
   constructor(
-    readonly code: "invalid_output" | "refused" | "truncated" | "request_failed",
+    readonly code: "invalid_output" | "refused" | "truncated" | "request_failed" | "aborted",
     readonly status?: number,
   ) {
     super(code); // deliberately no provider message: it can echo request content
@@ -52,13 +65,36 @@ export function loadPrompt(name: string, vars: Record<string, string> = {}): str
 }
 
 /** Every prompt the services use. Loaded at boot so a missing file stops the server, not the first hint. */
-export const PROMPT_NAMES = ["hint.v1", "summary.v1", "improvements.v1"];
+export const PROMPT_NAMES = ["hint.v1", "summary.v1", "improvements.v1", "translate.v1"];
 export const preloadPrompts = () => PROMPT_NAMES.forEach((n) => loadPrompt(n));
 
 export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; smartModel: string; fetch?: typeof fetch }): Llm {
   const client = new Anthropic({ apiKey: opts.apiKey, maxRetries: 2, timeout: 60_000, fetch: opts.fetch });
 
   return {
+    async *stream(req: LlmStreamRequest): AsyncGenerator<string> {
+      const model = req.tier === "fast" ? opts.fastModel : opts.smartModel;
+      try {
+        const stream = client.messages.stream(
+          {
+            model,
+            max_tokens: req.maxTokens,
+            system: loadPrompt(req.prompt, req.vars),
+            messages: [{ role: "user", content: req.input }],
+          },
+          { maxRetries: 0, signal: req.signal, ...(req.timeoutMs !== undefined && { timeout: req.timeoutMs }) },
+        );
+        for await (const event of stream) {
+          if (event.type === "content_block_delta" && event.delta.type === "text_delta") yield event.delta.text;
+        }
+        if ((await stream.finalMessage()).stop_reason === "refusal") throw new LlmError("refused");
+      } catch (err) {
+        if (err instanceof LlmError) throw err;
+        if (req.signal?.aborted || err instanceof Anthropic.APIUserAbortError) throw new LlmError("aborted");
+        throw new LlmError("request_failed", err instanceof Anthropic.APIError ? err.status : undefined);
+      }
+    },
+
     async json<T>(req: LlmRequest<T>): Promise<T> {
       const model = req.tier === "fast" ? opts.fastModel : opts.smartModel;
       const params = {
