@@ -28,6 +28,8 @@ export const improvementDimension = pgEnum("improvement_dimension", [
   "pace",
   "strength",
 ]);
+/** What a usage row paid for: speech-to-text or the language model. */
+export const usageKind = pgEnum("usage_kind", ["stt", "llm"]);
 export const exerciseType = pgEnum("exercise_type", ["rewrite", "fill_blank", "repeat"]);
 
 // ---------- workspace ----------
@@ -183,6 +185,34 @@ export const improvements = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("improvements_meeting_idx").on(t.meetingId), check("improvements_priority_range", sql`${t.priority} between 1 and 5`)],
+);
+
+/**
+ * What a meeting used of the paid services (#95, and the base for #58). Rows are increments: a meeting has
+ * several, and its total is their sum. Counts only, never text.
+ */
+export const usageEvents = pgTable(
+  "usage_events",
+  {
+    id: id(),
+    meetingId: meetingRef(),
+    kind: usageKind("kind").notNull(),
+    /** What it was for, e.g. "translation". */
+    feature: text("feature").notNull(),
+    /** Null when no call got far enough to say which model answered. */
+    provider: text("provider"),
+    model: text("model"),
+    calls: integer("calls").notNull().default(0),
+    /** Time the feature was on (translation), or audio sent (speech-to-text). */
+    seconds: integer("seconds").notNull().default(0),
+    inputTokens: integer("input_tokens").notNull().default(0),
+    /** A cancelled call does not say how much it had written, so this is a little under what is billed. */
+    outputTokens: integer("output_tokens").notNull().default(0),
+    /** Characters of confirmed speech that were translated. */
+    chars: integer("chars").notNull().default(0),
+    at: timestamp("at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("usage_events_meeting_idx").on(t.meetingId)],
 );
 
 // ---------- training and progress ----------

@@ -208,7 +208,12 @@ const icons = {
 };
 
 const reasonText = (t: T, reason: UnavailableReason) =>
-  reason === "no_llm" ? t.translationNoLlm : reason === "same_language" ? t.translationSameLanguage : t.translationDisabled;
+  ({
+    no_llm: t.translationNoLlm,
+    same_language: t.translationSameLanguage,
+    time_limit: t.translationTimeLimit,
+    disabled: t.translationDisabled,
+  })[reason];
 
 /** `win` is the always-on-top window the card is in, null when docked in the page. */
 function LiveCard({ m, win }: { m: LiveMeeting; win: Window | null }) {
@@ -319,7 +324,8 @@ function LiveCard({ m, win }: { m: LiveMeeting; win: Window | null }) {
 
       {tr.on && <TranslationPanel m={m} />}
       <div className="live-notes" role="status">
-        {showReason && unavailable && <p className="live-note">{reasonText(t, unavailable)}</p>}
+        {/* Out of time switches off by itself, so it explains itself too. */}
+        {unavailable && (showReason || unavailable === "time_limit") && <p className="live-note">{reasonText(t, unavailable)}</p>}
         {tr.on && tr.failures > 0 && <p className="live-note">{t.translationFailed}</p>}
         {tr.on && tr.limited && <p className="live-note">{t.translationLimited}</p>}
       </div>

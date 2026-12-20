@@ -4,9 +4,10 @@ import WebSocket from "ws";
 import { buildApp } from "../app.js";
 import { openDb, type DbHandle } from "../db/client.js";
 import { migrateUp } from "../db/migrate.js";
-import { translations, users } from "../db/schema.js";
+import { meetings, translations, usageEvents, users } from "../db/schema.js";
 import { LlmError, type Llm } from "../llm/client.js";
 import { createFakeLlm } from "../llm/fake.js";
+import { createMeter, readUsage, saveUsage, type MeterLimits } from "./meter.js";
 import type { SttHandlers, SttProvider } from "../stt/types.js";
 
 // The translation protocol of the live socket (#94), with a speech service the test speaks through.
@@ -32,7 +33,16 @@ describe("live translation", () => {
     expect(cond()).toBe(true);
   };
 
-  async function setup(opts: { llm?: Llm | null; liveTranslation?: boolean; native?: "en" | "pt"; failOn?: string; slowMs?: number } = {}) {
+  async function setup(
+    opts: {
+      llm?: Llm | null;
+      liveTranslation?: boolean;
+      native?: "en" | "pt";
+      failOn?: string;
+      slowMs?: number;
+      limits?: Partial<MeterLimits>;
+    } = {},
+  ) {
     const voice: Partial<Record<"me" | "others", SttHandlers>> = {};
     const stt: SttProvider = {
       name: "fake",
@@ -47,12 +57,14 @@ describe("live translation", () => {
       await new Promise((r) => setTimeout(r, opts.slowMs ?? 5));
       yield `[${req.vars!.code}] `;
       yield said;
+      req.onUsage?.({ provider: "fake", model: "fake", inputTokens: 100, outputTokens: 10 });
     });
     const app = await buildApp({
       db: handle.db,
       webOrigin: ORIGIN,
       auth: { sessionSecret: "s".repeat(32), secureCookies: false },
       stt,
+      translationLimits: opts.limits,
       llm: opts.llm === undefined ? fake.llm : opts.llm,
       features: { liveTranslation: opts.liveTranslation ?? true, diarization: true, autoStutterDetector: false },
     });
@@ -243,5 +255,86 @@ describe("live translation", () => {
     s.voice.others!.onFinal("Nobody translates this.", "0");
     await until(() => c.of("segment.final").length === 1);
     expect(s.calls).toEqual([]);
+  });
+
+  const usageOf = (id: string) => handle.db.select().from(usageEvents).where(eq(usageEvents.meetingId, id));
+
+  it("saves what the meeting used, and deleting the meeting deletes it", async () => {
+    const s = await setup();
+    const c = await s.connect();
+    await c.speak();
+    await c.start();
+    s.voice.others!.onFinal("Hello, everyone.", "0");
+    await until(() => c.of("translation.final").length === 1);
+    c.send({ type: "meeting.end" });
+    await until(() => c.of("meeting.ended").length === 1);
+    let saved = await usageOf(s.id);
+    for (let i = 0; i < 100 && !saved.length; i++) {
+      await new Promise((r) => setTimeout(r, 25));
+      saved = await usageOf(s.id);
+    }
+    expect(saved).toMatchObject([
+      { kind: "llm", feature: "translation", provider: "fake", model: "fake", calls: 1, inputTokens: 100, outputTokens: 10, chars: 16 },
+    ]);
+    expect(saved[0]!.seconds).toBeGreaterThanOrEqual(1);
+    await handle.db.delete(meetings).where(eq(meetings.id, s.id));
+    expect(await usageOf(s.id)).toEqual([]);
+  });
+
+  it("over the calls of the meeting, says so once and goes on with whole sentences", async () => {
+    const s = await setup({ limits: { callsPerMeeting: 1 } });
+    const c = await s.connect();
+    await c.speak();
+    await c.start();
+    s.voice.others!.onFinal("First one.", "0");
+    await until(() => c.of("translation.final").length === 1);
+    s.voice.others!.onPartial("can you send it", "0");
+    s.voice.others!.onPartial("can you send it to", "0");
+    await until(() => c.of("error").length === 1);
+    expect(c.of("error")).toEqual([{ type: "error", code: "translation_limit", reason: "per_meeting" }]);
+    s.voice.others!.onFinal("Can you send it to me?", "0");
+    await until(() => c.of("translation.final").length === 2);
+    expect(c.of("translation.partial")).toEqual([]);
+    expect(c.of("error")).toHaveLength(1);
+  });
+
+  it("does not give a fresh allowance after a restart: the count comes from the database", async () => {
+    const s = await setup({ limits: { callsPerMeeting: 3, maxMinutes: 10 } });
+    await handle.db.insert(usageEvents).values({ meetingId: s.id, kind: "llm", feature: "translation", calls: 3, seconds: 60 });
+    const c = await s.connect();
+    await c.speak();
+    await c.start();
+    s.voice.others!.onPartial("can you send it", "0");
+    await until(() => c.of("error").length === 1);
+    expect(c.of("error")[0]).toMatchObject({ code: "translation_limit" });
+  });
+
+  it("switches off when the time is over, with the reason, and does not start again", async () => {
+    const s = await setup({ limits: { maxMinutes: 1 / 60 } }); // one second
+    const c = await s.connect();
+    await c.start();
+    await until(() => c.of("error").length === 1);
+    const over = { type: "error", code: "translation_unavailable", reason: "time_limit" };
+    expect(c.of("error")).toEqual([over]);
+    expect(c.of("translation.state").at(-1)).toMatchObject({ on: false });
+    c.send({ type: "translation.start" });
+    await until(() => c.of("error").length === 2);
+    expect(c.of("error")[1]).toEqual(over);
+    // The meeting itself goes on.
+    await c.speak();
+    s.voice.others!.onFinal("Still here.", "0");
+    await until(() => c.of("segment.final").length === 1);
+  });
+
+  it("keeps what could not be saved for the next time", async () => {
+    const s = await setup();
+    const meter = createMeter();
+    meter.callStarted();
+    await expect(saveUsage(handle.db, crypto.randomUUID(), meter)).rejects.toThrow();
+    meter.callStarted();
+    await saveUsage(handle.db, s.id, meter);
+    await saveUsage(handle.db, s.id, meter); // nothing new: no row
+    expect(await usageOf(s.id)).toHaveLength(1);
+    expect(await readUsage(handle.db, s.id)).toEqual({ calls: 2, inputTokens: 0, outputTokens: 0, chars: 0, seconds: 0 });
   });
 });

@@ -5,6 +5,7 @@ import cors from "@fastify/cors";
 import type { Db } from "./db/client.js";
 import { createJobs, type Jobs } from "./ai/jobs.js";
 import type { Llm } from "./llm/client.js";
+import type { MeterLimits } from "./live/meter.js";
 import { registerLive } from "./live/gateway.js";
 import { createWsTokens, type WsTokens } from "./live/ws-token.js";
 import type { SttProvider } from "./stt/types.js";
@@ -23,6 +24,8 @@ export type AppDeps = {
   liveGraceSeconds?: number;
   /** One-time socket tickets. Tests inject one with a fake clock. */
   wsTokens?: WsTokens;
+  /** Limits on live translation, per meeting. Defaults in live/meter.ts. */
+  translationLimits?: Partial<MeterLimits>;
   /** Ping interval of the live socket in ms (default 25 s). */
   pingMs?: number;
   features?: {
@@ -71,6 +74,7 @@ export async function buildApp(deps: AppDeps, opts: FastifyServerOptions = {}) {
     autoStutter: deps.features?.autoStutterDetector ?? true,
     diarize: deps.features?.diarization ?? false,
     liveTranslation: deps.features?.liveTranslation ?? false,
+    translationLimits: deps.translationLimits,
     tokens: app.wsTokens,
     pingMs: deps.pingMs,
     graceMs: (deps.liveGraceSeconds ?? 120) * 1000,

@@ -31,10 +31,17 @@ export function createDevLlm(opts: { wordMs?: number } = {}): Llm {
     },
     async *stream(req) {
       const said = /<fala>([\s\S]*)<\/fala>/.exec(req.input)?.[1] ?? "";
-      for (const word of [`[${req.vars?.code ?? "?"}]`, ...said.split(/\s+/).filter(Boolean)]) {
-        await new Promise((r) => setTimeout(r, wordMs));
-        if (req.signal?.aborted) throw new LlmError("aborted");
-        yield `${word} `;
+      // Made-up counts, about a token a word, so that usage has something to show.
+      const usage = { provider: "fake", model: "fake", inputTokens: req.input.split(/\s+/).length, outputTokens: 0 };
+      try {
+        for (const word of [`[${req.vars?.code ?? "?"}]`, ...said.split(/\s+/).filter(Boolean)]) {
+          await new Promise((r) => setTimeout(r, wordMs));
+          if (req.signal?.aborted) throw new LlmError("aborted");
+          usage.outputTokens++;
+          yield `${word} `;
+        }
+      } finally {
+        req.onUsage?.(usage);
       }
     },
   };

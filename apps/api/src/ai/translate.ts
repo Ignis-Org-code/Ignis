@@ -1,4 +1,4 @@
-import type { Llm, LlmError } from "../llm/client.js";
+import type { Llm, LlmError, LlmUsage } from "../llm/client.js";
 import { languageName } from "./hints.js";
 
 // Live translation (#93): turns the speech-service's partials into a translated draft that follows the
@@ -36,10 +36,23 @@ export type Source = Where & { from: Lang; to: Lang; text: string };
 export type TranslatorEvents = {
   /** Replaces the previous draft of the utterance. The first `stableChars` characters will not change. */
   draft: (d: Where & { text: string; stableChars: number }) => void;
-  /** Latency of one call. Safe to log: ids and times only. */
-  timing?: (x: { utterance: string; kind: "draft" | "final"; firstMs: number; ms: number }) => void;
+  /**
+   * Latency of one call. Safe to log: ids and times only. `firstMs` and `ms` count from the call;
+   * `waitedMs` is how long the oldest of its words had been waiting for it.
+   */
+  timing?: (x: { utterance: string; kind: "draft" | "final"; waitedMs: number; firstMs: number; ms: number }) => void;
+  /** A confirmed line was translated, `ms` after it was confirmed (0 when the draft was reused). */
+  lineReady?: (x: { utterance: string; ms: number; chars: number }) => void;
   /** A draft call failed. The next one tries again, so this is for the log, not for the person. */
   draftFailed?: (x: { utterance: string; code: string }) => void;
+};
+
+/** Counts calls and may hold drafts back (live/meter.ts). Finished sentences and confirmed lines always go. */
+export type CallMeter = {
+  mayDraft: () => boolean;
+  callStarted: () => void;
+  callEnded: () => void;
+  used: (u: LlmUsage) => void;
 };
 
 export type Translator = {
@@ -107,6 +120,8 @@ type Utterance = {
   timer?: ReturnType<typeof setTimeout>;
   lastCallAt: number;
   changedAt: number;
+  /** When the oldest words not yet sent were heard. Only for measuring. */
+  heardAt: number | null;
   /** Since when there is something worth a call that has not been sent. */
   pendingSince: number | null;
   failures: number;
@@ -115,8 +130,13 @@ type Utterance = {
 /** Confirmed utterances kept so that their translation can be reused by `final`. */
 const KEEP_UTTERANCES = 12;
 
-export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?: Partial<TranslateParams> }): Translator {
-  const { llm, on } = deps;
+export function createTranslator(deps: {
+  llm: Llm;
+  on: TranslatorEvents;
+  meter?: CallMeter;
+  params?: Partial<TranslateParams>;
+}): Translator {
+  const { llm, on, meter } = deps;
   const p = { ...TRANSLATE_DEFAULTS, ...deps.params };
   const utterances = new Map<string, Utterance>();
   /** Per source language, so that "both" does not mix translations in opposite directions. */
@@ -128,7 +148,7 @@ export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?
     kind: "draft" | "final",
     s: Source,
     text: string,
-    extra: { context: Pair[]; draft?: string; signal: AbortSignal; onText?: (soFar: string) => void },
+    extra: { context: Pair[]; heardAt: number; draft?: string; signal: AbortSignal; onText?: (soFar: string) => void },
   ): Promise<string> {
     const t0 = Date.now();
     let firstMs = -1;
@@ -141,13 +161,19 @@ export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?
       maxTokens: 1000,
       timeoutMs: p.timeoutMs,
       signal: extra.signal,
+      ...(meter && { onUsage: meter.used }),
     });
-    for await (const chunk of stream) {
-      if (firstMs < 0) firstMs = Date.now() - t0;
-      out += chunk;
-      extra.onText?.(out.trim());
+    meter?.callStarted();
+    try {
+      for await (const chunk of stream) {
+        if (firstMs < 0) firstMs = Date.now() - t0;
+        out += chunk;
+        extra.onText?.(out.trim());
+      }
+    } finally {
+      meter?.callEnded();
     }
-    on.timing?.({ utterance: s.utterance, kind, firstMs, ms: Date.now() - t0 });
+    on.timing?.({ utterance: s.utterance, kind, waitedMs: t0 - extra.heardAt, firstMs, ms: Date.now() - t0 });
     return out.trim();
   }
 
@@ -181,12 +207,13 @@ export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?
     clearTimeout(u.timer);
     if (!drafting || u.confirmed || u.running) return;
     const unit = next(u);
-    if (!unit) return;
+    if (!unit) return void (u.heardAt = null); // too few words yet: nobody is waiting for a draft
     if (unit.locks && u.draft?.src === unit.src) {
       lock(u, u.draft); // already translated as it stands
       return pump(u);
     }
-    if (!unit.locks && u.tried === unit.src) return;
+    if (!unit.locks && u.tried === unit.src) return void (u.heardAt = null);
+    if (!unit.locks && meter && !meter.mayDraft()) return void (u.heardAt = null);
     const now = Date.now();
     u.pendingSince ??= now;
     const gap = p.intervalMs * 2 ** Math.min(u.failures, 4);
@@ -202,10 +229,13 @@ export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?
     u.lastCallAt = Date.now();
     u.pendingSince = null;
     u.tried = unit.src;
+    const heardAt = u.heardAt ?? u.lastCallAt;
+    u.heardAt = null;
     const shown = u.draft?.out ?? "";
     try {
       const out = await call("draft", u.source, unit.src, {
         context: [...history[u.source.from], ...u.locked],
+        heardAt,
         draft: shown || undefined,
         signal: AbortSignal.any([abort.signal, all.signal]),
         // A new version only takes over once it is as long as the one on screen: text never shrinks and regrows.
@@ -249,6 +279,7 @@ export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?
           running: null,
           lastCallAt: -Infinity,
           changedAt: now,
+          heardAt: now,
           pendingSince: null,
           failures: 0,
           confirmed: false,
@@ -260,6 +291,7 @@ export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?
         }
       } else if (u.source.text !== s.text) {
         u.changedAt = now;
+        u.heardAt ??= now;
       }
       u.source = s;
       pump(u);
@@ -274,6 +306,7 @@ export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?
 
     async final(s) {
       if (all.signal.aborted) return null;
+      const heardAt = Date.now();
       const u = utterances.get(s.utterance);
       const known = new Map([...(u?.locked ?? []), ...(u?.draft ? [u.draft] : [])].map((x) => [x.src, x.out]));
       const { done, open } = splitSentences(s.text, p.lockWords);
@@ -290,7 +323,7 @@ export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?
       const result: Pair[] = [];
       try {
         for (const part of parts) {
-          const out = part.out ?? (await call("final", s, part.src, { context: [...context, ...result], signal: all.signal }));
+          const out = part.out ?? (await call("final", s, part.src, { context: [...context, ...result], heardAt, signal: all.signal }));
           result.push({ src: part.src, out });
         }
       } catch (err) {
@@ -298,6 +331,7 @@ export function createTranslator(deps: { llm: Llm; on: TranslatorEvents; params?
         throw err;
       }
       if (all.signal.aborted) return null;
+      on.lineReady?.({ utterance: s.utterance, ms: Date.now() - heardAt, chars: s.text.length });
       past.push(...result);
       past.splice(0, Math.max(0, past.length - p.contextSize));
       return result

@@ -45,8 +45,8 @@ describe("fixtures for the real model", () => {
     expect(buildTranslateInput({ text: f.text, context: [] }).match(/<\/?fala>/g)).toEqual(["<fala>", "</fala>"]);
   });
 
-  it("the long speech is locked in pieces", () => {
-    expect(splitSentences(LONG_SPEECH).done.length).toBeGreaterThanOrEqual(2);
+  it.each(["en", "pt"] as const)("the long speech in %s is locked in pieces", (lang) => {
+    expect(splitSentences(LONG_SPEECH[lang]).done.length).toBeGreaterThanOrEqual(2);
   });
 });
 
@@ -249,6 +249,81 @@ describe("translator", () => {
     await vi.advanceTimersByTimeAsync(5000);
     expect(await kept).toBe("CAN YOU SEND IT?");
     expect(b.said()).toEqual(["Can you send it?"]);
+  });
+});
+
+describe("with a meter", () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+  const s = (text: string, utterance = "u1"): Source => ({ utterance, speakerKey: null, from: "en", to: "pt", text });
+
+  function setup() {
+    const { llm, calls } = createFakeLlm({}, async function* (req) {
+      await wait(100);
+      yield speech(req);
+      req.onUsage?.({ provider: "p", model: "m", inputTokens: 10, outputTokens: 2 });
+    });
+    const meter = { mayDraft: vi.fn(() => true), callStarted: vi.fn(), callEnded: vi.fn(), used: vi.fn() };
+    const timing = vi.fn();
+    const lineReady = vi.fn();
+    const t = createTranslator({ llm, meter, on: { draft: () => {}, timing, lineReady } });
+    return { t, meter, timing, lineReady, said: () => calls.map(speech) };
+  }
+
+  it("over the limit, translates finished sentences and confirmed lines but not drafts", async () => {
+    const { t, meter, said } = setup();
+    meter.mayDraft.mockReturnValue(false);
+    t.partial(s("We moved the date"));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(said()).toEqual([]);
+    t.partial(s("We moved the date. Can you tell them"));
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(said()).toEqual(["We moved the date."]);
+    t.confirm("u1");
+    const final = t.final(s("We moved the date. Can you tell them?"));
+    await vi.advanceTimersByTimeAsync(200);
+    expect(await final).toBe("We moved the date. Can you tell them?");
+    expect(said()).toEqual(["We moved the date.", "Can you tell them?"]);
+  });
+
+  it("goes back to drafting when the limit is over", async () => {
+    const { t, meter, said } = setup();
+    meter.mayDraft.mockReturnValue(false);
+    t.partial(s("can you send it"));
+    await vi.advanceTimersByTimeAsync(3000);
+    meter.mayDraft.mockReturnValue(true);
+    t.partial(s("can you send it today"));
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(said()).toEqual(["can you send it today"]);
+  });
+
+  it("counts every call, also the cancelled ones, and closes each", async () => {
+    const { t, meter } = setup();
+    t.partial(s("can you send it"));
+    await vi.advanceTimersByTimeAsync(350); // in flight
+    t.confirm("u1");
+    const final = t.final(s("Can you send it?"));
+    await vi.advanceTimersByTimeAsync(500);
+    await final;
+    expect(meter.callStarted).toHaveBeenCalledTimes(2);
+    expect(meter.callEnded).toHaveBeenCalledTimes(2);
+    expect(meter.used).toHaveBeenCalledWith({ provider: "p", model: "m", inputTokens: 10, outputTokens: 2 });
+  });
+
+  it("measures from the oldest words still waiting, and lines from their confirmation", async () => {
+    const { t, timing, lineReady } = setup();
+    t.partial(s("so"));
+    await vi.advanceTimersByTimeAsync(5000); // one word is not waiting for a translation
+    t.partial(s("so can you"));
+    await vi.advanceTimersByTimeAsync(200);
+    t.partial(s("so can you send"));
+    await vi.advanceTimersByTimeAsync(400);
+    expect(timing).toHaveBeenLastCalledWith({ utterance: "u1", kind: "draft", waitedMs: 500, firstMs: 100, ms: 100 });
+    t.confirm("u1");
+    const changed = t.final(s("So, can you send it?"));
+    await vi.advanceTimersByTimeAsync(100);
+    await changed;
+    expect(lineReady).toHaveBeenLastCalledWith({ utterance: "u1", ms: 100, chars: 20 });
   });
 });
 

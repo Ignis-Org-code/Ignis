@@ -15,6 +15,7 @@ const TABLES = [
   "segments",
   "summaries",
   "translations",
+  "usage_events",
   "users",
   "words",
 ];
@@ -149,7 +150,7 @@ describe("seed and constraints", () => {
   it("0002 gives the other people's old segments voice 0 and leaves the microphone's alone, and rolls back", async () => {
     const h = await openDb({});
     try {
-      const all = readMigrations();
+      const all = readMigrations().filter((m) => m.tag < "0003");
       await migrateUp(
         h.db,
         all.filter((m) => m.tag < "0002"),

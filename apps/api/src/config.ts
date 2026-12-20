@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import { z } from "zod";
+import { METER_DEFAULTS } from "./live/meter.js";
 
 // All environment variables the API reads, validated once at startup.
 // Documented in apps/api/.env.example. Secrets live only here (never in apps/web).
@@ -72,6 +73,12 @@ const schema = z
     FEATURE_DEMO_MODE: bool.default(false),
     /** Live translation during the meeting. Off by default: it calls the model while people talk, which costs. */
     FEATURE_LIVE_TRANSLATION: bool.default(false),
+
+    /** Limits on live translation, per meeting (live/meter.ts). Over the first two, only whole sentences are translated. */
+    TRANSLATION_MAX_CALLS_PER_MIN: z.coerce.number().int().min(1).default(METER_DEFAULTS.callsPerMin),
+    TRANSLATION_MAX_CALLS_PER_MEETING: z.coerce.number().int().min(1).default(METER_DEFAULTS.callsPerMeeting),
+    /** Minutes with translation on. Over it, translation switches off for the rest of the meeting. */
+    TRANSLATION_MAX_MINUTES: z.coerce.number().int().min(1).default(METER_DEFAULTS.maxMinutes),
   })
   .superRefine((env, ctx) => {
     if (env.STT_PROVIDER === "elevenlabs" && !env.STT_API_KEY) {

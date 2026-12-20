@@ -76,9 +76,15 @@ export const FIXTURES: Fixture[] = [
 ];
 
 /** About 60 words with no full stop, as the service sends when nobody pauses. */
-export const LONG_SPEECH =
-  "so what happened last week is that the client called us about the integration and they said the numbers in the dashboard " +
-  "did not match the ones in their own system, which is something we had seen before, but this time the difference was much bigger " +
-  "and it took the team two full days to find out that the time zone was wrong";
+export const LONG_SPEECH: Record<Lang, string> = {
+  en:
+    "so what happened last week is that the client called us about the integration and they said the numbers in the dashboard " +
+    "did not match the ones in their own system, which is something we had seen before, but this time the difference was much bigger " +
+    "and it took the team two full days to find out that the time zone was wrong",
+  pt:
+    "então o que aconteceu na semana passada foi que o cliente ligou para falar da integração e disse que os números do painel " +
+    "não batiam com os do sistema deles, o que a gente já tinha visto antes, mas dessa vez a diferença era bem maior " +
+    "e a equipe levou dois dias inteiros para descobrir que o fuso horário estava errado",
+};
 
 export const passes = (f: Fixture, answer: string) => (!f.must || f.must.test(answer)) && !f.mustNot?.test(answer);

@@ -9,6 +9,7 @@ import { hints, meetings, segments, translations, users } from "../db/schema.js"
 import type { Llm } from "../llm/client.js";
 import { toAuthUser } from "../auth/routes.js";
 import { endLiveMeeting } from "../meetings/service.js";
+import { createMeter, readUsage, saveUsage, type Meter, type MeterLimits } from "./meter.js";
 import type { WsTokens } from "./ws-token.js";
 import { speakerKey } from "./speakers.js";
 import type { SttProvider, SttSpeakerId, SttStream } from "../stt/types.js";
@@ -44,6 +45,9 @@ const DIRECTIONS = ["others_to_native", "me_to_meeting", "both"] as const;
 type Direction = (typeof DIRECTIONS)[number];
 type TranslationState = { on: boolean; direction: Direction };
 const TRANSLATION_OFF: TranslationState = { on: false, direction: "others_to_native" };
+/** What belongs to the meeting and not to one socket. */
+type Room = { translation: TranslationState; meter: Meter };
+const SAVE_USAGE_MS = 60_000;
 const CHANNELS: Speaker[] = ["me", "others"];
 const MAX_CHUNK_BYTES = 64 * 1024;
 // Provider errors that retrying cannot fix (bad key, no quota...). Anything else is retried after a pause.
@@ -74,6 +78,7 @@ export async function registerLive(
     diarize: boolean;
     /** FEATURE_LIVE_TRANSLATION. */
     liveTranslation: boolean;
+    translationLimits?: Partial<MeterLimits>;
     graceMs: number;
     tokens: WsTokens;
     /** Ping interval; a socket that has not answered the previous ping by the next one is closed. */
@@ -88,8 +93,43 @@ export async function registerLive(
     if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(event));
   };
 
-  // Whether translation is on belongs to the meeting, not to the socket: it is still on after a reconnect.
-  const translating = new Map<string, TranslationState>();
+  // Translation stays on, and keeps its count, when the socket is lost and comes back.
+  const rooms = new Map<string, Room>();
+  const roomOf = async (meetingId: string): Promise<Room> => {
+    const before =
+      rooms.has(meetingId) || !deps.llm || !deps.liveTranslation
+        ? undefined
+        : await readUsage(app.db, meetingId).catch((err: unknown) => {
+            app.log.error({ err: (err as Error).name, meetingId }, "live: could not read usage");
+            return undefined; // a meeting matters more than its count
+          });
+    let room = rooms.get(meetingId);
+    if (!room)
+      rooms.set(meetingId, (room = { translation: TRANSLATION_OFF, meter: createMeter({ limits: deps.translationLimits, before }) }));
+    return room;
+  };
+  const keepUsage = (meetingId: string, meter: Meter) =>
+    saveUsage(app.db, meetingId, meter).catch((err: unknown) =>
+      app.log.warn({ err: (err as Error).name, meetingId }, "live: could not save usage"),
+    );
+  /** The meeting is over: last count, and how translation went. */
+  const closeRoom = async (meetingId: string) => {
+    const room = rooms.get(meetingId);
+    if (!room) return;
+    rooms.delete(meetingId);
+    room.meter.pause();
+    await room.meter.idle();
+    await keepUsage(meetingId, room.meter);
+    const report = room.meter.report();
+    if (report.calls) app.log.info({ meetingId, ...report }, "translation usage");
+  };
+  const usageTimer = setInterval(() => rooms.forEach((room, id) => void keepUsage(id, room.meter)), SAVE_USAGE_MS);
+  usageTimer.unref();
+  // Before onClose: the database may be closed there.
+  app.addHook("preClose", async () => {
+    clearInterval(usageTimer);
+    await Promise.all([...rooms].map(([id, room]) => keepUsage(id, room.meter)));
+  });
 
   // A meeting with no socket (tab closed, network gone, server restarted) gets a grace period to come
   // back; after that it is ended and summarized like a normal end. Times are kept in memory: after a
@@ -99,12 +139,12 @@ export async function registerLive(
   const sweep = async (nowMs = Date.now()) => {
     if (sweeping) return;
     sweeping = true;
-    const known = [...translating.keys()]; // before the query, so a meeting started meanwhile is not forgotten
+    const known = [...rooms.keys()]; // before the query, so a meeting started meanwhile is not forgotten
     try {
       const live = await app.db.select({ id: meetings.id, userId: meetings.userId }).from(meetings).where(eq(meetings.status, "live"));
       const liveIds = new Set(live.map((m) => m.id));
       for (const id of orphans.keys()) if (!liveIds.has(id)) orphans.delete(id);
-      for (const id of known) if (!liveIds.has(id)) translating.delete(id);
+      for (const id of known) if (!liveIds.has(id)) void closeRoom(id);
       for (const m of live) {
         if (sockets.has(m.id)) {
           orphans.delete(m.id);
@@ -292,19 +332,47 @@ export async function registerLive(
 
       // ---- live translation (#94)
       let translator: Translator | null = null;
-      const translationState = () => translating.get(meeting.id) ?? TRANSLATION_OFF;
+      const room = await roomOf(meeting.id);
+      const { meter } = room;
+      const setTranslation = (state: TranslationState) => {
+        room.translation = state;
+        if (state.on) meter.run();
+        else meter.pause();
+        sendTo(socket, { type: "translation.state", ...state });
+      };
+      // Tells the person when drafts are held back, and when they are over it.
+      let limitTold: string | null = null;
+      const mayDraft = () => {
+        const limit = meter.limit();
+        if (limit !== limitTold) {
+          limitTold = limit;
+          if (limit) {
+            app.log.info({ meetingId: meeting.id, limit }, "translation limit");
+            sendTo(socket, { type: "error", code: "translation_limit", reason: limit });
+          } else sendTo(socket, { type: "translation.state", ...room.translation });
+        }
+        return !limit;
+      };
       const openTranslator = (llm: Llm) =>
         createTranslator({
           llm,
+          meter: { ...meter, mayDraft },
           on: {
             draft: (d) => sendTo(socket, { type: "translation.partial", ...d }),
-            timing: (x) => app.log[x.kind === "final" ? "info" : "debug"]({ meetingId: meeting.id, ...x }, "translation"),
+            timing: (x) => {
+              if (x.kind === "draft") meter.draftLatency(x.waitedMs + x.firstMs);
+              app.log[x.kind === "final" ? "info" : "debug"]({ meetingId: meeting.id, ...x }, "translation");
+            },
+            lineReady: (x) => {
+              meter.lineLatency(x.ms);
+              meter.translated(x.chars);
+            },
             draftFailed: (x) => app.log.warn({ meetingId: meeting.id, ...x }, "translation draft failed"),
           },
         });
       /** What to translate from and to for this speaker, or null when the direction leaves them out. */
       const route = (speaker: Speaker) => {
-        const { direction } = translationState();
+        const { direction } = room.translation;
         if (direction !== "both" && (direction === "me_to_meeting") !== (speaker === "me")) return null;
         return speaker === "me"
           ? { from: nativeLang, to: meeting.meetingLang, direction: "me_to_meeting" as const }
@@ -317,22 +385,28 @@ export async function registerLive(
             ? "disabled"
             : nativeLang === meeting.meetingLang
               ? "same_language"
-              : null;
+              : meter.outOfTime()
+                ? "time_limit"
+                : null;
         if (reason) return void sendTo(socket, { type: "error", code: "translation_unavailable", reason });
-        const state = { on: true, direction };
-        if (!translator || translationState().direction !== direction) {
+        if (!translator || room.translation.direction !== direction) {
           translator?.stopDrafts(); // what was already confirmed still finishes
           translator = openTranslator(deps.llm!);
         }
-        translating.set(meeting.id, state);
-        sendTo(socket, { type: "translation.state", ...state });
+        limitTold = null; // switching on clears the notice in the client
+        setTranslation({ on: true, direction });
       };
       const stopTranslation = () => {
         translator?.stop();
         translator = null;
-        const state = { ...translationState(), on: false };
-        translating.set(meeting.id, state);
-        sendTo(socket, { type: "translation.state", ...state });
+        setTranslation({ ...room.translation, on: false });
+      };
+      const endTranslationTime = () => {
+        translator?.stopDrafts(); // what was already confirmed still finishes
+        translator = null;
+        setTranslation({ ...room.translation, on: false });
+        app.log.info({ meetingId: meeting.id, limit: "time" }, "translation limit");
+        sendTo(socket, { type: "error", code: "translation_unavailable", reason: "time_limit" });
       };
       const translateSegment = async (s: {
         id: string;
@@ -368,7 +442,13 @@ export async function registerLive(
           sendTo(socket, { type: "error", code: "translation_failed", segmentId: s.id, utterance });
         }
       };
-      if (deps.llm && translationState().on) translator = openTranslator(deps.llm);
+      if (deps.llm && room.translation.on && sockets.get(meeting.id) === socket) {
+        translator = openTranslator(deps.llm);
+        meter.run();
+      }
+      const timeCheck = setInterval(() => {
+        if (translator && meter.outOfTime()) endTranslationTime();
+      }, 1000);
 
       const lastPartial: Partial<Record<Speaker, { text: string; session: number; voice: SttSpeakerId | null | undefined }>> = {};
       const saveFinal = (speaker: Speaker, text: string, voice: number | null) => {
@@ -485,7 +565,7 @@ export async function registerLive(
             await new Promise((r) => setTimeout(r, 1500));
             const r = await endLiveMeeting(app.db, user.id, meeting.id);
             if (r.ok) app.jobs.enqueue(meeting.id);
-            translating.delete(meeting.id);
+            void closeRoom(meeting.id);
             sendTo(socket, r.ok ? { type: "meeting.ended", status: r.meeting.status } : { type: "error", code: r.reason });
             socket.close(1000, "ended");
           })();
@@ -502,24 +582,29 @@ export async function registerLive(
         socket.ping();
       }, deps.pingMs ?? PING_MS);
 
-      socket.on("close", () => {
+      const onClose = () => {
         clearInterval(watcher);
+        clearInterval(timeCheck);
         clearInterval(pinger);
         translator?.stopDrafts();
         if (sockets.get(meeting.id) === socket) {
           sockets.delete(meeting.id);
+          meter.pause();
           // Closed without meeting.end: the grace period for coming back starts now.
           if (!ended) orphans.set(meeting.id, Date.now());
         }
         void closeStreams();
-      });
+      };
+      // It may have closed while this was still reading from the database.
+      if (socket.readyState === socket.CLOSED) return onClose();
+      socket.on("close", onClose);
 
       sendTo(socket, {
         type: "ready",
         meetingId: meeting.id,
         elapsedMs: elapsed(),
         lang: meeting.meetingLang,
-        translation: translationState(),
+        translation: room.translation,
         diarization: deps.diarize,
       });
     },

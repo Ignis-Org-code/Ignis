@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
-import { createAnthropicLlm, PROMPT_NAMES, preloadPrompts } from "./client.js";
+import { createAnthropicLlm, PROMPT_NAMES, preloadPrompts, type LlmUsage } from "./client.js";
 
 describe("prompts", () => {
   it("all load at boot, and the list matches the files shipped in prompts/", () => {
@@ -59,7 +59,7 @@ describe("anthropic client", () => {
           model: "m",
           content: [],
           stop_reason: null,
-          usage: { input_tokens: 1, output_tokens: 0 },
+          usage: { input_tokens: 210, output_tokens: 1 },
         },
       },
       { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
@@ -84,7 +84,10 @@ describe("anthropic client", () => {
           return respond(init?.signal);
         },
       });
-      const run = async (extra: { signal?: AbortSignal; timeoutMs?: number } = {}, onChunk?: () => void) => {
+      const run = async (
+        extra: { signal?: AbortSignal; timeoutMs?: number; onUsage?: (u: LlmUsage) => void } = {},
+        onChunk?: () => void,
+      ) => {
         const got: string[] = [];
         for await (const c of llm.stream({ tier: "fast", prompt: "translate.v1", vars, input: "x", maxTokens: 10, ...extra })) {
           got.push(c);
@@ -126,6 +129,21 @@ describe("anthropic client", () => {
       const down = setup(() => streamOf('{"type":"error","error":{"type":"overloaded_error","message":"x"}}', 529));
       await expect(down.run()).rejects.toMatchObject({ code: "request_failed", status: 529 });
       expect(down.sent).toHaveLength(1);
+    });
+
+    it("says what the call used, once, even when cancelled, and nothing when it never reached the model", async () => {
+      const used: LlmUsage[] = [];
+      const onUsage = (u: LlmUsage) => used.push(u);
+      await setup(() => streamOf(sse([...start, ...end("end_turn")]))).run({ onUsage });
+      expect(used).toEqual([{ provider: "anthropic", model: "claude-haiku-5-5", inputTokens: 210, outputTokens: 2 }]);
+
+      const abort = new AbortController();
+      await expect(setup(stalled).run({ signal: abort.signal, onUsage }, () => abort.abort())).rejects.toThrow();
+      expect(used).toHaveLength(2);
+      expect(used[1]).toMatchObject({ inputTokens: 210 });
+
+      await expect(setup(() => streamOf("{}", 529)).run({ onUsage })).rejects.toThrow();
+      expect(used).toHaveLength(2);
     });
 
     it("stops when cancelled and when it takes too long", async () => {

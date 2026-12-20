@@ -101,6 +101,10 @@ describe("live translation turns (#99, #101)", () => {
     });
     expect(onTranslationError(tr, { code: "translation_failed" })).toMatchObject({ on: true, failures: 1 });
     expect(onTranslationError(tr, { code: "translation_limit" })).toMatchObject({ on: true, limited: true });
+    expect(onTranslationError(tr, { code: "translation_unavailable", reason: "time_limit" })).toMatchObject({
+      on: false,
+      unavailable: "time_limit",
+    });
     expect(onTranslationError(tr, { code: "translation_unavailable", reason: "no_llm" })).toMatchObject({
       on: false,
       unavailable: "no_llm",
