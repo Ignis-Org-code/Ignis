@@ -156,9 +156,9 @@ Todos os campos novos são **opcionais para quem não os conhece**: o cliente an
   "text": "Claro, eu envio amanhã de manhã." }
 
 { "type": "speaker.merged", "from": "others:2", "to": "others:1" }
-{ "type": "error", "code": "translation_unavailable", "reason": "same_language" }   // no_llm | disabled | same_language
+{ "type": "error", "code": "translation_unavailable", "reason": "same_language" }   // no_llm | disabled | same_language | time_limit
 { "type": "error", "code": "translation_failed" }
-{ "type": "error", "code": "translation_limit" }
+{ "type": "error", "code": "translation_limit", "reason": "per_minute" }            // per_minute | per_meeting
 ```
 
 Regras:
@@ -172,7 +172,24 @@ Regras:
 
 - **STT:** o preço de tabela é US$ 0,22/h por modelo. Há um WebSocket por canal, então chamada com microfone e aba abre dois. Confirmar na fatura se a cobrança é por conexão aberta ou por áudio enviado, e se a diarização tem custo extra.
 - **LLM:** no pior caso, fala contínua de uma pessoa gera até ~75 chamadas por minuto, cada uma com algumas centenas de tokens de entrada e dezenas de saída (≈ 1 milhão de tokens de entrada por hora, sem cache). Isso é um teto; a medição real vai bem abaixo, porque a fala tem pausas e o travamento mantém a frase aberta curta. A #95 mede em reunião real e define o teto de chamadas por minuto e por reunião.
-- **Limite:** ao estourar, o rascunho passa a atualizar só a cada frase fechada e o cliente recebe `translation_limit`.
+- **Limite:** ao estourar, o rascunho passa a atualizar só a cada frase fechada e o cliente recebe `translation_limit`. Os padrões (90 chamadas por minuto, 5000 por reunião, 240 minutos) são **provisórios**: ficam acima do que uma pessoa falando sem pausa gera (no máximo 75 por minuto, uma a cada 800 ms), até haver medição.
+- **Uso:** a tabela `usage_events` guarda, por reunião, chamadas, tokens, caracteres traduzidos e segundos com a tradução ligada. É a mesma tabela da #58, que ainda vai registrar STT, hints e resumo. A saída de chamadas canceladas não é informada pela API da Anthropic, então o total de saída fica um pouco abaixo da fatura.
+- **Latência medida pelo servidor:** do primeiro trecho ainda não traduzido que chegou do STT até o primeiro caractere do rascunho, e da fala confirmada até a tradução pronta. O tempo do próprio STT não entra. A primeira medida inclui a espera do intervalo de 800 ms: somada aos ≈ 0,9 s do Claude (seção 3), deve passar da meta de 1,5 s, então o intervalo é o primeiro parâmetro a rever.
+
+**Estimativa, sem medição:** no teto de 90 chamadas por minuto, com cerca de 450 tokens de entrada e 40 de saída por chamada, o Claude Haiku 5.5 (US$ 0,10 e US$ 0,50 por milhão) sairia por volta de US$ 0,35 por hora.
+
+**Medição pendente.** Precisa das chaves reais; depois dela se decidem intervalo, palavras para travar, `effort`, modelo e tetos:
+
+1. `npm run check:translate -w @ignis/api -- --minutes 10 --lang en` e depois `--lang pt`: só o Claude, com custo por hora.
+2. Uma reunião real de 10 minutos em cada idioma: ler a linha `translation usage` do log e conferir a fatura.
+
+| Medida                        | Meta        | en  | pt  |
+| ----------------------------- | ----------- | --- | --- |
+| Primeiro caractere, p50 / p95 | p95 ≤ 1,5 s | —   | —   |
+| Fala confirmada, p50 / p95    | —           | —   | —   |
+| Chamadas por minuto           | —           | —   | —   |
+| Custo do LLM por hora         | —           | —   | —   |
+
 - **Metas de latência (p95):** primeiro caractere da tradução ≤ 1,5 s depois do trecho parcial; ≤ 2,5 s depois da fala.
 - **Privacidade:** a conversa vai à Anthropic para traduzir, igual aos hints. O documento de privacidade (#44) precisa dizer isso e o consentimento da reunião já cobre "transcrição"; avaliar se deve citar tradução.
 
@@ -183,7 +200,7 @@ Regras:
 | `STT_MODEL`                     | decidido em #90    | modelo da ElevenLabs                                                                |
 | `STT_DIARIZE`                   | `true` com o v3    | liga a diarização                                                                   |
 | `FEATURE_LIVE_TRANSLATION`      | `false` até a demo | liga a funcionalidade inteira                                                       |
-| `TRANSLATION_MAX_CALLS_PER_MIN` | definido em #95    | teto de chamadas                                                                    |
+| `TRANSLATION_MAX_CALLS_PER_MIN` | `90` (provisório)  | teto de chamadas                                                                    |
 | `LLM_PROVIDER=fake`             | —                  | desenvolvimento sem chaves: o servidor responde com traduções de mentira (`[pt] …`) |
 
 No Render: além de `STT_PROVIDER`, `STT_API_KEY` e `ANTHROPIC_API_KEY`, acrescentar `STT_MODEL` e `FEATURE_LIVE_TRANSLATION=true`.

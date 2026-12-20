@@ -3,7 +3,7 @@
 // Contract: docs/frontend-traducao-ao-vivo.md, section 4.
 
 export type Direction = "others_to_native" | "me_to_meeting" | "both";
-export type UnavailableReason = "no_llm" | "disabled" | "same_language";
+export type UnavailableReason = "no_llm" | "disabled" | "same_language" | "time_limit";
 
 export type Turn = {
   /** Stable while the turn goes from draft to confirmed, so its row is never remounted. */
@@ -57,7 +57,7 @@ export const isTranslated = (speaker: Turn["speaker"], direction: Direction) =>
   direction === "both" || (direction === "me_to_meeting") === (speaker === "me");
 
 const DIRECTIONS: readonly unknown[] = ["others_to_native", "me_to_meeting", "both"];
-const REASONS: readonly unknown[] = ["no_llm", "disabled", "same_language"];
+const REASONS: readonly unknown[] = ["no_llm", "disabled", "same_language", "time_limit"];
 
 const order = (turns: Turn[]) => [
   ...turns.filter((x) => x.status !== "live").sort((a, b) => a.startMs - b.startMs),

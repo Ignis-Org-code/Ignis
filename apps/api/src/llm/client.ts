@@ -27,9 +27,17 @@ export type LlmRequest<T> = {
   maxRetries?: number;
 };
 
+/** What one call was billed for. No text. */
+export type LlmUsage = { provider: string; model: string; inputTokens: number; outputTokens: number };
+
 export type LlmStreamRequest = Pick<LlmRequest<never>, "tier" | "prompt" | "vars" | "input" | "maxTokens" | "effort" | "timeoutMs"> & {
   /** Cancels the call; the stream then throws an LlmError "aborted". */
   signal?: AbortSignal;
+  /**
+   * Called once when the call ends, also when it was cancelled or failed, unless it never reached the model.
+   * A cancelled call does not say how much it had written, so its output tokens come out low.
+   */
+  onUsage?: (u: LlmUsage) => void;
 };
 
 export type Llm = {
@@ -110,6 +118,7 @@ export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; sm
       const timeout = AbortSignal.timeout(req.timeoutMs ?? 30_000); // covers the whole stream, not only its start
       const signal = req.signal ? AbortSignal.any([req.signal, timeout]) : timeout;
       let stop: string | null = null;
+      let usage: LlmUsage | null = null;
       try {
         const events = client.messages.stream(
           {
@@ -125,10 +134,19 @@ export function createAnthropicLlm(opts: { apiKey: string; fastModel: string; sm
         );
         for await (const ev of events) {
           if (ev.type === "content_block_delta" && ev.delta.type === "text_delta") yield ev.delta.text;
-          if (ev.type === "message_delta") stop = ev.delta.stop_reason;
+          if (ev.type === "message_start") {
+            const { input_tokens, output_tokens } = ev.message.usage;
+            usage = { provider: "anthropic", model, inputTokens: input_tokens, outputTokens: output_tokens };
+          }
+          if (ev.type === "message_delta") {
+            stop = ev.delta.stop_reason;
+            if (usage) usage.outputTokens = ev.usage.output_tokens; // the running total, not an increment
+          }
         }
       } catch (err) {
         if (!signal.aborted) throw new LlmError("request_failed", err instanceof Anthropic.APIError ? err.status : undefined);
+      } finally {
+        if (usage) req.onUsage?.(usage);
       }
       if (req.signal?.aborted) throw new LlmError("aborted");
       if (stop === "refusal") throw new LlmError("refused");

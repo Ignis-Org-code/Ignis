@@ -34,6 +34,11 @@ const app = await buildApp(
           ? createAnthropicLlm({ apiKey: config.ANTHROPIC_API_KEY, fastModel: config.LLM_FAST_MODEL, smartModel: config.LLM_SMART_MODEL })
           : null,
     liveGraceSeconds: config.LIVE_GRACE_SECONDS,
+    translationLimits: {
+      callsPerMin: config.TRANSLATION_MAX_CALLS_PER_MIN,
+      callsPerMeeting: config.TRANSLATION_MAX_CALLS_PER_MEETING,
+      maxMinutes: config.TRANSLATION_MAX_MINUTES,
+    },
     features: {
       autoStutterDetector: config.FEATURE_AUTO_STUTTER_DETECTOR,
       demoMode: config.FEATURE_DEMO_MODE,

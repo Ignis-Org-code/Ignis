@@ -15,6 +15,9 @@ describe("parseConfig", () => {
       FEATURE_AUTO_STUTTER_DETECTOR: true,
       FEATURE_DEMO_MODE: false,
       FEATURE_LIVE_TRANSLATION: false,
+      TRANSLATION_MAX_CALLS_PER_MIN: 90,
+      TRANSLATION_MAX_CALLS_PER_MEETING: 5000,
+      TRANSLATION_MAX_MINUTES: 240,
       LLM_PROVIDER: "anthropic",
     });
     expect(config.DATABASE_URL).toBeUndefined();

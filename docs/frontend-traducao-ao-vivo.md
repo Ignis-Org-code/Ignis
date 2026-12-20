@@ -97,7 +97,7 @@ Já vale o que existe hoje (`ready`, `segment.*`, `hint.*`, `meeting.ended`, `er
 
 { "type": "error", "code": "translation_unavailable", "reason": "same_language" }
 { "type": "error", "code": "translation_failed" }
-{ "type": "error", "code": "translation_limit" }
+{ "type": "error", "code": "translation_limit", "reason": "per_minute" }
 ```
 
 ### Regras que o cliente precisa seguir
@@ -145,6 +145,7 @@ Pontos de atenção:
 | `translation_unavailable` · `no_llm`        | "A tradução ao vivo não está ativa neste servidor."               | desabilita o botão            |
 | `translation_unavailable` · `disabled`      | "A tradução ao vivo está desligada para este ambiente."           | desabilita o botão            |
 | `translation_unavailable` · `same_language` | "A reunião e o seu idioma são o mesmo: não há o que traduzir."    | desabilita o botão            |
+| `translation_unavailable` · `time_limit`    | "Esta reunião chegou ao tempo máximo de tradução ao vivo."        | desliga e desabilita o botão  |
 | `translation_failed`                        | "Uma fala não pôde ser traduzida."                                | marca a fala; a próxima segue |
 | `translation_limit`                         | "Tradução ao vivo reduzida para economizar: só frases completas." | aviso discreto, sem encerrar  |
 | `stt_*`                                     | já tratados em `live-errors.ts`                                   | —                             |
